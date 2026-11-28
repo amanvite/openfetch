@@ -2,15 +2,6 @@
   const { useState, useEffect, useRef, useMemo, useCallback } = window.React;
   const html = window.htm.bind(window.React.createElement);
 
-  // 1. Vector Icon Components
-  const BrandDownloadIcon = () => html`
-    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round">
-      <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4" />
-      <polyline points="7 10 12 15 17 10" />
-      <line x1="12" y1="15" x2="12" y2="3" />
-    </svg>
-  `;
-
   const SearchButtonIcon = () => html`
     <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.3" strokeLinecap="round" strokeLinejoin="round">
       <circle cx="11" cy="11" r="7"></circle>
@@ -42,7 +33,6 @@
     </svg>
   `;
 
-  // 2. Static Catalog
   const CORE_SITES_DATA = [
     { name: 'youtube.com', label: 'YouTube', icon: YouTubeIcon, color: 'yt', category: 'social' },
     { name: 'instagram.com', label: 'Instagram', icon: InstagramIcon, color: 'ig', category: 'social' },
@@ -108,7 +98,6 @@
     }
   }
 
-  // fetch helper with automatic 1x retry on transient keep-alive socket reset
   async function postJsonWithRetry(endpoint, payload, signal) {
     let lastError = null;
     for (let attempt = 0; attempt < 2; attempt++) {
@@ -130,7 +119,6 @@
     throw lastError;
   }
 
-  // 3. Custom Media Inspector Hook
   function useMediaInspector() {
     const [urlInput, setUrlInput] = useState('');
     const [isLoading, setIsLoading] = useState(false);
@@ -277,7 +265,6 @@
     };
   }
 
-  // 4. Skeleton Loading Card
   function InspectorSkeleton() {
     return html`
       <div className="skeleton-card" aria-hidden="true">
@@ -298,7 +285,6 @@
     `;
   }
 
-  // 5. Studio Media Card Component
   function buildDirectDownloadHref({ url, title, type = 'mp4', resolution = 720, bitrate = 192 }) {
     const params = new URLSearchParams({
       url,
@@ -397,7 +383,7 @@
                 ${videoFormats.map(
                   vf => html`
                     <option key=${`mp4:${vf.resolution}`} value=${`mp4:${vf.resolution}`}>
-                      MP4 ${vf.resolution}p ${vf.sizeText ? `(${vf.sizeText})` : '(H.264)'}
+                      MP4 ${vf.resolution}p${vf.sizeText ? `(${vf.sizeText})` : '(H.264)'}
                     </option>
                   `
                 )}
@@ -438,14 +424,7 @@
             </button>
             <button
               type="button"
-              className=${`format-tab-btn ${formatTab === 'video' ? 'active' : ''}`}
-              onClick=${() => setFormatTab('video')}
-            >
-              Video MP4 (${videoFormats.length})
-            </button>
-            <button
-              type="button"
-              className=${`format-tab-btn ${formatTab === 'audio' ? 'active' : ''}`}
+              className=${`format-tab-btn ${formatTab === 'video' ? 'active' : ''}`} onClick=${() => setFormatTab('video')} > Video MP4 (${videoFormats.length}) </button> <button type="button" className=${`format-tab-btn ${formatTab === 'audio' ? 'active' : ''}`}
               onClick=${() => setFormatTab('audio')}
             >
               Audio MP3 (${audioFormats.length})
@@ -546,7 +525,6 @@
     `;
   }
 
-  // 6. Sites Directory View
   function SitesView({ sitesCatalog, onSelectSite, onBackHome }) {
     const [selectedCategory, setSelectedCategory] = useState('all');
 
@@ -616,7 +594,6 @@
     `;
   }
 
-  // 7. Root Application Component
   function App() {
     const [activeView, setActiveView] = useState('home');
     const [selectedSite, setSelectedSite] = useState(null);
@@ -640,6 +617,7 @@
     const inputRef = useRef(null);
     const toastTimerRef = useRef(null);
     const detectedHost = useMemo(() => detectHostLabel(urlInput), [urlInput]);
+    const isHomeCentered = activeView === 'home' && !mediaData && !isLoading;
 
     const showToast = useCallback((msg) => {
       setToastMessage(msg);
@@ -647,7 +625,6 @@
       toastTimerRef.current = setTimeout(() => setToastMessage(''), 3200);
     }, []);
 
-    // keyboard shortcuts: "/" focuses search input, "Escape" clears input
     useEffect(() => {
       const onKeyDown = (e) => {
         if (activeView !== 'home') return;
@@ -727,9 +704,6 @@
               switchView('home');
             }}
           >
-            <span className="brand-glyph">
-              <${BrandDownloadIcon} />
-            </span>
             <span className="brand-name">Video Downloader</span>
           </a>
         </div>
@@ -739,7 +713,7 @@
 
     return html`
       <div style=${{ display: 'flex', flexDirection: 'column', minHeight: '100vh' }}>
-        <main className="app-container">
+        <main className=${`app-container ${isHomeCentered ? 'home-centered' : ''}`}>
 
           ${activeView === 'home' && html`
             <section className="view-panel active">
@@ -815,8 +789,7 @@
                 ${isLoading && loadingStage && html`
                   <div className="stage-status-pill">${loadingStage}</div>
                 `}
-                ${apologyText && html`
-                  <div className=${`apology-banner ${canRetry && urlInput.trim() ? '' : 'centered'}`}>
+                ${apologyText && html` <div className=${`apology-banner ${canRetry && urlInput.trim() ? '' : 'centered'}`}>
                     <span>${apologyText}</span>
                     ${canRetry && urlInput.trim() && html`
                       <button
@@ -841,33 +814,6 @@
                   onRefreshInspect=${() => inspectUrl(inspectedUrl, true)}
                 />
               `}
-
-              <div className="highlights-bento">
-                <div className="highlight-card">
-                  <span className="highlight-card-badge">FAST DOWNLOADS</span>
-                  <h3>Starts Right Away</h3>
-                  <p>Downloads begin immediately in your browser without waiting for the file to load first.</p>
-                </div>
-                <div className="highlight-card">
-                  <span className="highlight-card-badge">MP4 & MP3</span>
-                  <h3>Works on Any Device</h3>
-                  <p>Saves standard MP4 videos and MP3 audio files that play smoothly on Windows, Mac, Android, and iPhone.</p>
-                </div>
-                <div className="highlight-card">
-                  <span className="highlight-card-badge">ACCURATE SIZES</span>
-                  <h3>Real Quality Options</h3>
-                  <p>Checks each link live to show only the actual video qualities and file sizes you can download.</p>
-                </div>
-              </div>
-
-              <div className="seo-description-block">
-                <p>
-                  Video Downloader makes it easy to save ${selectedSite ? `${selectedSite} ` : ''}videos and audio directly to your device for offline viewing. Just paste a link, pick the quality you want, and start downloading right away.
-                </p>
-                <p>
-                  It checks every link in real time so you only see the MP4 video and MP3 audio options that are actually available. Use it only for your own content, public-domain media, or videos you have permission to download.
-                </p>
-              </div>
             </section>
           `}
 
@@ -894,7 +840,6 @@
     `;
   }
 
-  // 8. Mount Application
   const container = document.getElementById('root');
   if (container) {
     const root = window.ReactDOM.createRoot(container);
