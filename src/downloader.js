@@ -14,6 +14,7 @@ const {
 const {
   ensureYtDlpBinary,
   getLocalFfmpegPath,
+  getYoutubeCookiesPath,
   resolveViaPublicPlatformApis,
   inspectViaYtDlp,
   scrapePageDeep
@@ -745,12 +746,19 @@ async function streamMediaToResponse({ url, title, type = 'mp4', resolution = '7
       '--no-warnings',
       '--no-check-certificates',
       '--geo-bypass',
+      '--force-ipv4',
       '--concurrent-fragments', '16',
       '--buffer-size', '64K',
       '--http-chunk-size', '10M'
     ];
 
-    if (!isYouTube) {
+    if (isYouTube) {
+      args.push('--js-runtimes', `node:${process.execPath}`);
+      const cookiesPath = getYoutubeCookiesPath();
+      if (cookiesPath) {
+        args.push('--cookies', cookiesPath);
+      }
+    } else {
       args.push(
         '--referer', refererToUse,
         '--user-agent', BROWSER_UA,

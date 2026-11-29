@@ -25,10 +25,37 @@ const BINARY_FILENAME =
     : 'yt-dlp_linux';
 
 const LOCAL_YTDLP_BIN = path.join(TEMP_DIR, BINARY_FILENAME);
+const YOUTUBE_COOKIES_PATH = path.join(TEMP_DIR, 'youtube_cookies.txt');
 
 let resolvedYtDlpCmd = null;
 let ytdlpDownloadPromise = null;
 let resolvedFfmpegPath = null;
+let cookiesSyncedFromEnv = false;
+
+function getYoutubeCookiesPath() {
+  const b64 = process.env.YOUTUBE_COOKIES_B64;
+  const raw = process.env.YOUTUBE_COOKIES;
+
+  if (!cookiesSyncedFromEnv && ((b64 && b64.trim()) || (raw && raw.trim()))) {
+    try {
+      const content =
+        b64 && b64.trim()
+          ? Buffer.from(b64.trim(), 'base64').toString('utf8')
+          : raw.replace(/\\n/g, '\n');
+      fs.writeFileSync(YOUTUBE_COOKIES_PATH, content);
+      cookiesSyncedFromEnv = true;
+      return YOUTUBE_COOKIES_PATH;
+    } catch {}
+  }
+
+  try {
+    if (fs.existsSync(YOUTUBE_COOKIES_PATH) && fs.statSync(YOUTUBE_COOKIES_PATH).size > 0) {
+      return YOUTUBE_COOKIES_PATH;
+    }
+  } catch {}
+
+  return null;
+}
 
 function getLocalFfmpegPath() {
   if (resolvedFfmpegPath) return resolvedFfmpegPath;
@@ -113,6 +140,7 @@ async function ensureYtDlpBinary() {
 
 function initLocalBinaries() {
   getLocalFfmpegPath();
+  getYoutubeCookiesPath();
   ensureYtDlpBinary();
 }
 
@@ -1251,10 +1279,17 @@ async function inspectViaYtDlp(targetUrl) {
     '--no-playlist',
     '--no-warnings',
     '--no-check-certificates',
-    '--geo-bypass'
+    '--geo-bypass',
+    '--force-ipv4'
   ];
 
-  if (!isYouTube) {
+  if (isYouTube) {
+    ytArgs.push('--js-runtimes', `node:${process.execPath}`);
+    const cookiesPath = getYoutubeCookiesPath();
+    if (cookiesPath) {
+      ytArgs.push('--cookies', cookiesPath);
+    }
+  } else {
     ytArgs.push(
       '--referer',
       parsed.origin + '/',
@@ -1669,6 +1704,7 @@ module.exports = {
   initLocalBinaries,
   ensureYtDlpBinary,
   getLocalFfmpegPath,
+  getYoutubeCookiesPath,
   runYtDlp,
   parseHlsMasterManifest,
   resolveViaPublicPlatformApis,
