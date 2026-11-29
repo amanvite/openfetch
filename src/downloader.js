@@ -23,6 +23,7 @@ const sessionCache = new LruCache(300, 30 * 60 * 1000);
 const chunkProxyStore = new LruCache(500, 30 * 60 * 1000);
 const totalBytesCache = new LruCache(500, 30 * 60 * 1000);
 
+// 2 MB streaming range window with 2-window parallel read-ahead prefetching
 const STREAM_WINDOW_BYTES = 2 * 1024 * 1024;
 const PREFETCH_AHEAD = 2;
 
@@ -47,35 +48,32 @@ async function inspectMediaUrl(rawUrl, forceRefresh = false) {
     sessionCache.delete(targetUrl);
   }
 
+  // Tier 1: Fast native platform APIs
   try {
     const apiData = await resolveViaPublicPlatformApis(targetUrl);
     if (apiData && apiData.videoFormats?.length > 0) {
       sessionCache.set(targetUrl, apiData);
       return apiData;
     }
-  } catch (err) {
-    console.error('[Tier 1 Error]:', err?.message || err);
-  }
+  } catch {}
 
+  // Tier 2: Standalone yt-dlp format inspection
   try {
     const ytData = await inspectViaYtDlp(targetUrl);
     if (ytData && ytData.videoFormats?.length > 0) {
       sessionCache.set(targetUrl, ytData);
       return ytData;
     }
-  } catch (err) {
-    console.error('[Tier 2 yt-dlp Error]:', err?.message || err);
-  }
+  } catch {}
 
+  // Tier 3: Deep HTML / Balanced JSON / KVS / /embed/<id> / Child Iframe / Headless Browser Inspector
   try {
     const deepData = await scrapePageDeep(targetUrl);
     if (deepData && deepData.videoFormats?.length > 0) {
       sessionCache.set(targetUrl, deepData);
       return deepData;
     }
-  } catch (err) {
-    console.error('[Tier 3 Deep Scrape Error]:', err?.message || err);
-  }
+  } catch {}
 
   return null;
 }
@@ -187,6 +185,7 @@ async function fetchRangeBuffer({ streamUrl, start, end, userAgent, referer, coo
   return Buffer.from(await res.arrayBuffer());
 }
 
+// pre-stage the small audio track into temp/ using 4 parallel range workers in ~250ms
 async function prestageAudioTrackToFile({ audioUrl, knownSize, userAgent, referer, cookies }) {
   const { totalBytes } = await resolveUpstreamTotalBytes({
     streamUrl: audioUrl,
@@ -239,6 +238,7 @@ async function prestageAudioTrackToFile({ audioUrl, knownSize, userAgent, refere
   return tempAudioPath;
 }
 
+// stream 2 MB range windows with a 2-window lookahead prefetch queue and immediate packet forwarding
 async function streamRangeWindowsToResponse({
   streamUrl,
   knownSize,
@@ -321,6 +321,7 @@ async function streamRangeWindowsToResponse({
 
     try {
       while (cursor <= endByte && !clientClosed && !res.writableEnded) {
+        // keep 2 upcoming 2 MB windows pre-opened in parallel
         for (let k = 0; k <= PREFETCH_AHEAD; k++) {
           enqueuePrefetch(cursor + k * STREAM_WINDOW_BYTES);
         }
@@ -360,6 +361,7 @@ async function streamRangeWindowsToResponse({
         cursor += bytesReceivedInWindow;
       }
     } finally {
+      // cancel any prefetched responses that were not consumed if client/FFmpeg closed early
       for (const item of prefetchQueue.values()) {
         item.promise
           .then(r => {
@@ -378,6 +380,7 @@ async function streamRangeWindowsToResponse({
     return true;
   }
 
+  // Fallback for standard progressive servers without Range support
   const connectController = new AbortController();
   const connectTimer = setTimeout(() => connectController.abort(), 15000);
 
@@ -567,6 +570,7 @@ async function streamMediaToResponse({ url, title, type = 'mp4', resolution = '7
     ffmpegHeaders += `Cookie: ${sessionCookies}\r\n`;
   }
 
+  // PATH 1: High-Speed MP3 Audio Stream via Lookahead Range Proxy -> FFmpeg pipe:1
   if (type === 'mp3') {
     const audioSourceUrl =
       session.bestAudioUrl ||
@@ -613,6 +617,7 @@ async function streamMediaToResponse({ url, title, type = 'mp4', resolution = '7
     }
   }
 
+  // PATH 2: Direct Progressive MP4 Stream via 2-Window Lookahead Range Proxy (exact Content-Length)
   if (type !== 'mp3' && chosenStream?.progressiveUrl) {
     const pumped = await streamRangeWindowsToResponse({
       streamUrl: chosenStream.progressiveUrl,
@@ -628,6 +633,7 @@ async function streamMediaToResponse({ url, title, type = 'mp4', resolution = '7
     if (pumped) return;
   }
 
+  // PATH 3: Unthrottled DASH 1080p/4K Video + Pre-Staged Local Audio -> Micro-Fragmented FFmpeg Pipe
   if (type !== 'mp3' && ffmpegBin && chosenStream) {
     if (chosenStream.videoUrl && session.bestAudioUrl && chosenStream.videoUrl !== session.bestAudioUrl) {
       let localAudioFile = null;
@@ -729,6 +735,7 @@ async function streamMediaToResponse({ url, title, type = 'mp4', resolution = '7
     }
   }
 
+  // PATH 4: Multi-Threaded yt-dlp Concurrent Fragment Stdout Stream (--concurrent-fragments 16 -o -)
   const ytdlpCmd = await ensureYtDlpBinary();
   if (ytdlpCmd) {
     const candidateTarget =

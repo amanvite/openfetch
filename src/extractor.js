@@ -15,15 +15,7 @@ const {
   resolveAbsoluteUrl
 } = require('./config');
 
-const BINARY_FILENAME =
-  process.platform === 'win32'
-    ? 'yt-dlp.exe'
-    : process.platform === 'darwin'
-    ? 'yt-dlp_macos'
-    : process.arch === 'arm64'
-    ? 'yt-dlp_linux_aarch64'
-    : 'yt-dlp_linux';
-
+const BINARY_FILENAME = process.platform === 'win32' ? 'yt-dlp.exe' : 'yt-dlp';
 const LOCAL_YTDLP_BIN = path.join(TEMP_DIR, BINARY_FILENAME);
 
 let resolvedYtDlpCmd = null;
@@ -86,10 +78,10 @@ async function ensureYtDlpBinary() {
   if (!ytdlpDownloadPromise) {
     ytdlpDownloadPromise = (async () => {
       const releaseUrl = `https://github.com/yt-dlp/yt-dlp/releases/latest/download/${BINARY_FILENAME}`;
-      console.log(`Downloading standalone ${BINARY_FILENAME} binary into temp/ folder...`);
+      console.log('Downloading standalone yt-dlp binary into temp/ folder...');
       const res = await fetch(releaseUrl, {
         redirect: 'follow',
-        signal: AbortSignal.timeout(60000)
+        signal: AbortSignal.timeout(30000)
       });
       if (!res.ok) throw new Error(`HTTP ${res.status}`);
 
@@ -101,8 +93,7 @@ async function ensureYtDlpBinary() {
       console.log('Standalone yt-dlp binary ready.');
       resolvedYtDlpCmd = LOCAL_YTDLP_BIN;
       return resolvedYtDlpCmd;
-    })().catch(err => {
-      console.error('[yt-dlp Download Error]:', err?.message || err);
+    })().catch(() => {
       ytdlpDownloadPromise = null;
       return null;
     });
@@ -116,7 +107,7 @@ function initLocalBinaries() {
   ensureYtDlpBinary();
 }
 
-async function runYtDlp(args, timeoutMs = 40000) {
+async function runYtDlp(args, timeoutMs = 35000) {
   const cmd = await ensureYtDlpBinary();
   if (!cmd) throw new Error('yt-dlp binary unavailable');
   const ffmpegBin = getLocalFfmpegPath();
@@ -163,6 +154,7 @@ async function runYtDlp(args, timeoutMs = 40000) {
   });
 }
 
+// string-aware balanced-brace JSON parser (replaces fragile non-greedy regexes for window.initials, etc.)
 function extractBalancedJsonObject(rawText, markerPattern) {
   if (!rawText) return null;
   const match = rawText.match(markerPattern);
@@ -212,6 +204,7 @@ function extractBalancedJsonObject(rawText, markerPattern) {
   return null;
 }
 
+// parse all <script type="application/ld+json"> blocks for VideoObject metadata and contentUrl
 function extractJsonLdVideoObjects(rawHtml) {
   const results = [];
   if (!rawHtml) return results;
@@ -658,6 +651,7 @@ function extractStreamsFromHtml(rawHtml, baseUrl, directStreams = {}, hlsStreams
 
   const fullText = unescaped + '\n' + urlDecodedExtras;
 
+  // 0A. Structured JSON-LD VideoObject
   const ldVideos = extractJsonLdVideoObjects(rawHtml);
   ldVideos.forEach(obj => {
     const u = resolveAbsoluteUrl(obj.contentUrl || '', baseUrl);
@@ -673,6 +667,7 @@ function extractStreamsFromHtml(rawHtml, baseUrl, directStreams = {}, hlsStreams
     }
   });
 
+  // 0B. Balanced JSON parser for window.initials & xplayerSettings (xHamster, XHAccess, FapHouse & mirrors)
   const initialsObj =
     extractBalancedJsonObject(rawHtml, /window\.initials\s*=/i) ||
     extractBalancedJsonObject(rawHtml, /window\.xplayerSettings\s*=/i);
@@ -728,6 +723,7 @@ function extractStreamsFromHtml(rawHtml, baseUrl, directStreams = {}, hlsStreams
     }
   }
 
+  // 0C. OpenGraph, Twitter Stream & <link rel="preload" as="video|fetch">
   const metaStreamRegex = /<meta[^>]+(?:property|name)=["'](?:og:video|og:video:url|og:video:secure_url|twitter:player:stream)["'][^>]+content=["']([^"']+)["']/gi;
   let metaMatch;
   while ((metaMatch = metaStreamRegex.exec(fullText)) !== null) {
@@ -750,6 +746,7 @@ function extractStreamsFromHtml(rawHtml, baseUrl, directStreams = {}, hlsStreams
     }
   }
 
+  // 1. XVideos / XNXX html5player signatures
   const xvHigh = fullText.match(/setVideoUrlHigh\(\s*['"]([^'"]+)['"]\s*\)/i);
   const xvLow = fullText.match(/setVideoUrlLow\(\s*['"]([^'"]+)['"]\s*\)/i);
   const xvHls = fullText.match(/setVideoHLS\(\s*['"]([^'"]+)['"]\s*\)/i);
@@ -765,6 +762,7 @@ function extractStreamsFromHtml(rawHtml, baseUrl, directStreams = {}, hlsStreams
   }
   if (xvHls?.[1]) hlsStreams.push(resolveAbsoluteUrl(xvHls[1], baseUrl));
 
+  // 2. Pornhub / RedTube / YouPorn / Tube8 mediaDefinitions
   const mediaDefRegex = /"videoUrl"\s*:\s*"([^"]+)"\s*,\s*"quality"\s*:\s*"?(\d{3,4})"?/gi;
   let mdMatch;
   while ((mdMatch = mediaDefRegex.exec(fullText)) !== null) {
@@ -779,6 +777,7 @@ function extractStreamsFromHtml(rawHtml, baseUrl, directStreams = {}, hlsStreams
     }
   }
 
+  // 3. SpankBang stream_data
   ['2160p', '1440p', '1080p', '720p', '480p', '360p', '240p'].forEach(qKey => {
     const sbMatch = fullText.match(new RegExp(`['"]?${qKey}['"]?\\s*:\\s*\\[\\s*['"]([^'"]+)['"]`, 'i'));
     if (sbMatch?.[1]) {
@@ -792,6 +791,7 @@ function extractStreamsFromHtml(rawHtml, baseUrl, directStreams = {}, hlsStreams
     }
   });
 
+  // 4. KVS (kt_player) flashvars
   const licenseMatch = fullText.match(/license_code\s*:\s*['"]([^'"]+)['"]/i);
   const licenseCode = licenseMatch ? licenseMatch[1] : '';
 
@@ -819,6 +819,7 @@ function extractStreamsFromHtml(rawHtml, baseUrl, directStreams = {}, hlsStreams
     }
   });
 
+  // 5. <video> and <source> tags
   const html5VideoTagRegex = /<(?:video|source)[^>]+(?:src|data-src|data-video|data-mp4)=["']([^"']+)["'][^>]*>/gi;
   let vMatch;
   while ((vMatch = html5VideoTagRegex.exec(fullText)) !== null) {
@@ -845,6 +846,7 @@ function extractStreamsFromHtml(rawHtml, baseUrl, directStreams = {}, hlsStreams
     }
   }
 
+  // 6. Generic JWPlayer / FluidPlayer / Plyr / VideoJS / JSON properties
   const playerPropRegex = /(?:__fileurl|file|video_url|mp4_url|stream_url|contentUrl|hq_video_file|normal_video_file)\s*[:=]\s*['"]((?:https?:)?\/\/[^'"\s<>]+|\/[^'"\s<>]+)['"]/gi;
   let pMatch;
   while ((pMatch = playerPropRegex.exec(fullText)) !== null) {
@@ -862,6 +864,7 @@ function extractStreamsFromHtml(rawHtml, baseUrl, directStreams = {}, hlsStreams
     }
   }
 
+  // 7. Scan for remaining .m3u8 manifests or direct .mp4 / get_file URLs
   const m3u8Regex = /(?:https?:)?\/\/[^\s"'<>\\]+\.m3u8(?:\?[^\s"'<>\\]+)?/gi;
   let hMatch;
   while ((hMatch = m3u8Regex.exec(fullText)) !== null) {
@@ -1241,6 +1244,7 @@ async function fetchPageHtml(targetUrl) {
   return { html, cookieHeader, finalPageUrl };
 }
 
+// Tier 2: Inspect via yt-dlp --dump-single-json and compute exact H.264 video + audio combined sizes
 async function inspectViaYtDlp(targetUrl) {
   const parsed = new URL(targetUrl);
   const cleanHost = parsed.hostname.replace(/^www\./, '').toUpperCase();
@@ -1267,7 +1271,7 @@ async function inspectViaYtDlp(targetUrl) {
 
   ytArgs.push(targetUrl);
 
-  const rawJson = await runYtDlp(ytArgs, 40000);
+  const rawJson = await runYtDlp(ytArgs, 25000);
   const info = JSON.parse(rawJson);
 
   const durationSec = Number(info.duration) || null;
@@ -1279,6 +1283,7 @@ async function inspectViaYtDlp(targetUrl) {
   let bestAudioUa = BROWSER_UA;
   let bestAudioScore = -1;
 
+  // Pass 1: locate best audio-only track for accurate combined file sizes and fast muxing
   (info.formats || []).forEach(f => {
     if (!f.url || !/^https?:\/\//i.test(f.url)) return;
     const hasVideo = Boolean(f.vcodec && f.vcodec !== 'none');
@@ -1305,6 +1310,7 @@ async function inspectViaYtDlp(targetUrl) {
     }
   });
 
+  // Pass 2: collect video streams and prefer H.264 tracks
   (info.formats || []).forEach(f => {
     if (!f.url || !/^https?:\/\//i.test(f.url)) return;
 
@@ -1453,6 +1459,7 @@ async function inspectViaYtDlp(targetUrl) {
   };
 }
 
+// Tier 3: Deep HTML + Balanced JSON + KVS + /embed/<id> + Child Iframe + Headless Chrome Inspector
 async function scrapePageDeep(targetUrl) {
   const parsed = new URL(targetUrl);
   const hostLabel = parsed.hostname.replace(/^www\./, '').toUpperCase();
@@ -1581,16 +1588,18 @@ async function scrapePageDeep(targetUrl) {
   }
 
   if (Object.keys(verifiedDirectMap).length === 0 && hlsStreams.length === 0 && childPages.length > 0) {
-    try {
-      const ytChild = await inspectViaYtDlp(childPages[0]);
-      if (ytChild && ytChild.videoFormats?.length > 0) {
-        return {
-          ...ytChild,
-          title: rawTitle && !rawTitle.startsWith('Video on') ? rawTitle : ytChild.title,
-          thumbnail: thumbnail || ytChild.thumbnail
-        };
-      }
-    } catch {}
+    for (const childUrl of childPages.slice(0, 3)) {
+      try {
+        const ytChild = await inspectViaYtDlp(childUrl);
+        if (ytChild && ytChild.videoFormats?.length > 0) {
+          return {
+            ...ytChild,
+            title: rawTitle && !rawTitle.startsWith('Video on') ? rawTitle : ytChild.title,
+            thumbnail: thumbnail || ytChild.thumbnail
+          };
+        }
+      } catch {}
+    }
   }
 
   const uniqueHls = [...new Set(hlsStreams)];
