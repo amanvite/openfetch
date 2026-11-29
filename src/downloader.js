@@ -15,6 +15,7 @@ const {
   ensureYtDlpBinary,
   getLocalFfmpegPath,
   resolveViaPublicPlatformApis,
+  convertViaCnvCx,
   inspectViaYtDlp,
   scrapePageDeep
 } = require('./extractor');
@@ -551,9 +552,71 @@ async function streamMediaToResponse({ url, title, type = 'mp4', resolution = '7
     return res.redirect('/?apology=1');
   }
 
+  const targetResNum = Number(resolution) || 720;
+
+  if (session.provider === 'cnv_cx') {
+    const converted = await convertViaCnvCx({
+      videoId: session.videoId,
+      url: session.finalPageUrl || url,
+      type,
+      resolution: targetResNum,
+      bitrate,
+      preferredOrigin: session.cnvOrigin || null
+    });
+
+    if (!converted?.url) {
+      return res.redirect('/?apology=1');
+    }
+
+    const controller = new AbortController();
+    const timer = setTimeout(() => controller.abort(), 30000);
+
+    try {
+      const upstream = await fetch(converted.url, {
+        headers: {
+          'User-Agent': BROWSER_UA,
+          ...(converted.origin ? { Referer: `${converted.origin}/` } : {})
+        },
+        redirect: 'follow',
+        signal: controller.signal
+      });
+      clearTimeout(timer);
+
+      const contentType = (upstream.headers.get('content-type') || '').toLowerCase();
+      if (!upstream.ok || !upstream.body || contentType.includes('text/html')) {
+        return res.redirect(converted.url);
+      }
+
+      res.setHeader(
+        'Content-Disposition',
+        `attachment; filename="${cleanFilename}"; filename*=UTF-8''${encodeURIComponent(cleanFilename)}`
+      );
+      res.setHeader('Content-Type', mimeType);
+      const exactLen = Number(upstream.headers.get('content-length') || 0);
+      if (exactLen > 0) {
+        res.setHeader('Content-Length', String(exactLen));
+      }
+      res.setHeader('Cache-Control', 'no-store');
+      res.flushHeaders();
+
+      const nodeStream = Readable.fromWeb(upstream.body);
+      nodeStream.on('error', () => {
+        if (!res.writableEnded) try { res.end(); } catch {}
+      });
+      res.on('close', () => {
+        try { nodeStream.destroy(); } catch {}
+      });
+
+      nodeStream.pipe(res);
+      return;
+    } catch {
+      clearTimeout(timer);
+      return res.redirect(converted.url);
+    }
+  }
+
   const refererToUse = session.finalPageUrl || url;
   const sessionCookies = session.cookieHeader || DEFAULT_AGE_COOKIES;
-  const targetResNum = Number(resolution) || 720;
   const ffmpegBin = getLocalFfmpegPath();
 
   const streamsByRes = session.streamsByRes || {};
