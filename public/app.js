@@ -296,7 +296,7 @@
     return `/api/download?${params.toString()}`;
   }
 
-  function InspectorCard({ mediaData, sourceUrl, onNotifyDownload, onRefreshInspect }) {
+  function InspectorCard({ mediaData, sourceUrl, onRefreshInspect }) {
     const videoFormats = Array.isArray(mediaData?.videoFormats)
       ? mediaData.videoFormats
       : (mediaData?.resolutions || []).map(r => ({
@@ -383,7 +383,7 @@
                 ${videoFormats.map(
                   vf => html`
                     <option key=${`mp4:${vf.resolution}`} value=${`mp4:${vf.resolution}`}>
-                      MP4 ${vf.resolution}p${vf.sizeText ? `(${vf.sizeText})` : '(H.264)'}
+                      MP4 ${vf.resolution}p ${vf.sizeText ? `(${vf.sizeText})` : '(H.264)'}
                     </option>
                   `
                 )}
@@ -400,12 +400,6 @@
                 href=${buildDirectDownloadHref(primaryParams)}
                 className="btn-download-main"
                 download
-                onClick=${() =>
-                  onNotifyDownload(
-                    selType === 'mp3'
-                      ? `Starting MP3 (${selVal} kbps) download...`
-                      : `Starting MP4 ${selVal}p download...`
-                  )}
               >
                 Download Now
               </a>
@@ -424,7 +418,14 @@
             </button>
             <button
               type="button"
-              className=${`format-tab-btn ${formatTab === 'video' ? 'active' : ''}`} onClick=${() => setFormatTab('video')} > Video MP4 (${videoFormats.length}) </button> <button type="button" className=${`format-tab-btn ${formatTab === 'audio' ? 'active' : ''}`}
+              className=${`format-tab-btn ${formatTab === 'video' ? 'active' : ''}`}
+              onClick=${() => setFormatTab('video')}
+            >
+              Video MP4 (${videoFormats.length})
+            </button>
+            <button
+              type="button"
+              className=${`format-tab-btn ${formatTab === 'audio' ? 'active' : ''}`}
               onClick=${() => setFormatTab('audio')}
             >
               Audio MP3 (${audioFormats.length})
@@ -477,7 +478,6 @@
                       href=${buildDirectDownloadHref(rowParams)}
                       className="table-dl-btn"
                       download
-                      onClick=${() => onNotifyDownload(`Starting MP4 ${res}p download...`)}
                     >
                       Download ${res}p MP4
                     </a>
@@ -511,7 +511,6 @@
                       href=${buildDirectDownloadHref(rowParams)}
                       className="table-dl-btn audio-dl-btn"
                       download
-                      onClick=${() => onNotifyDownload(`Starting MP3 ${item.label} download...`)}
                     >
                       Download MP3
                     </a>
@@ -598,7 +597,6 @@
     const [activeView, setActiveView] = useState('home');
     const [selectedSite, setSelectedSite] = useState(null);
     const [inputUnlocked, setInputUnlocked] = useState(false);
-    const [toastMessage, setToastMessage] = useState('');
 
     const {
       urlInput,
@@ -615,15 +613,8 @@
     } = useMediaInspector();
 
     const inputRef = useRef(null);
-    const toastTimerRef = useRef(null);
     const detectedHost = useMemo(() => detectHostLabel(urlInput), [urlInput]);
     const isHomeCentered = activeView === 'home' && !mediaData && !isLoading;
-
-    const showToast = useCallback((msg) => {
-      setToastMessage(msg);
-      if (toastTimerRef.current) clearTimeout(toastTimerRef.current);
-      toastTimerRef.current = setTimeout(() => setToastMessage(''), 3200);
-    }, []);
 
     useEffect(() => {
       const onKeyDown = (e) => {
@@ -789,7 +780,8 @@
                 ${isLoading && loadingStage && html`
                   <div className="stage-status-pill">${loadingStage}</div>
                 `}
-                ${apologyText && html` <div className=${`apology-banner ${canRetry && urlInput.trim() ? '' : 'centered'}`}>
+                ${apologyText && html`
+                  <div className=${`apology-banner ${canRetry && urlInput.trim() ? '' : 'centered'}`}>
                     <span>${apologyText}</span>
                     ${canRetry && urlInput.trim() && html`
                       <button
@@ -810,7 +802,6 @@
                 <${InspectorCard}
                   mediaData=${mediaData}
                   sourceUrl=${inspectedUrl}
-                  onNotifyDownload=${showToast}
                   onRefreshInspect=${() => inspectUrl(inspectedUrl, true)}
                 />
               `}
@@ -829,13 +820,6 @@
           `}
 
         </main>
-
-        ${toastMessage && html`
-          <div className="toast-notice" role="status">
-            <span className="toast-dot"></span>
-            <span>${toastMessage}</span>
-          </div>
-        `}
       </div>
     `;
   }
