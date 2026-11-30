@@ -6,11 +6,11 @@ const {
   PORT,
   TEMP_DIR,
   BROWSER_UA,
-  DEFAULT_AGE_COOKIES,
-  LruCache,
-  normalizeInputUrl,
-  sanitizeFilename
-} = require('./config');
+  DEFAULT_AGE_COOKIES
+} = require('../config');
+const { LruCache } = require('../utils/cache');
+const { normalizeInputUrl } = require('../utils/url');
+const { sanitizeFilename } = require('../utils/format');
 const {
   ensureYtDlpBinary,
   getLocalFfmpegPath,
@@ -18,7 +18,7 @@ const {
   convertViaCnvCx,
   inspectViaYtDlp,
   scrapePageDeep
-} = require('./extractor');
+} = require('./extractor.service');
 
 const sessionCache = new LruCache(300, 30 * 60 * 1000);
 const chunkProxyStore = new LruCache(500, 30 * 60 * 1000);

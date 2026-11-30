@@ -1,8 +1,6 @@
-const {
-  BROWSER_UA,
-  snapToStandardResolution,
-  resolveAbsoluteUrl
-} = require('../config');
+const { BROWSER_UA } = require('../config');
+const { snapToStandardResolution } = require('../utils/format');
+const { resolveAbsoluteUrl } = require('../utils/url');
 
 function isPreviewOrJunkUrl(candidateUrl) {
   if (!candidateUrl) return true;

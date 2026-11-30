@@ -1,7 +1,7 @@
 const path = require('path');
 const fs = require('fs');
 const { spawn } = require('child_process');
-const { TEMP_DIR } = require('./config');
+const { TEMP_DIR } = require('../config');
 
 const BINARY_FILENAME =
   process.platform === 'win32'

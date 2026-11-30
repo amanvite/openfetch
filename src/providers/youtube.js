@@ -1,9 +1,5 @@
-const {
-  BROWSER_UA,
-  DEFAULT_AGE_COOKIES,
-  formatDuration,
-  decodeHtmlEntities
-} = require('../config');
+const { BROWSER_UA, DEFAULT_AGE_COOKIES } = require('../config');
+const { formatDuration, decodeHtmlEntities } = require('../utils/format');
 
 const CNV_ORIGINS = ['https://mp3yt.is', 'https://frame.y2meta-uk.com'];
 const YOUTUBE_VIDEO_REGEX =

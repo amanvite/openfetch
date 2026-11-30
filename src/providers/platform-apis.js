@@ -1,11 +1,10 @@
+const { BROWSER_UA, DEFAULT_AGE_COOKIES } = require('../config');
 const {
-  BROWSER_UA,
-  DEFAULT_AGE_COOKIES,
   snapToStandardResolution,
   formatDuration,
   decodeHtmlEntities,
   humanizeUrlSlug
-} = require('../config');
+} = require('../utils/format');
 const { resolveYouTubeViaCnvCx } = require('./youtube');
 const { parseHlsMasterManifest, buildStreamsByRes } = require('./stream-utils');
 

@@ -6,14 +6,16 @@ const {
   TEMP_DIR,
   BROWSER_UA,
   DEFAULT_AGE_COOKIES,
-  MIN_VALID_VIDEO_BYTES,
+  MIN_VALID_VIDEO_BYTES
+} = require('../config');
+const {
   snapToStandardResolution,
   formatBytes,
   formatDuration,
   decodeHtmlEntities,
-  humanizeUrlSlug,
-  resolveAbsoluteUrl
-} = require('../config');
+  humanizeUrlSlug
+} = require('../utils/format');
+const { resolveAbsoluteUrl } = require('../utils/url');
 const {
   isPreviewOrJunkUrl,
   parseHlsMasterManifest,

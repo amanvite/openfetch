@@ -1,14 +1,16 @@
 const {
   BROWSER_UA,
   DEFAULT_AGE_COOKIES,
-  MIN_VALID_VIDEO_BYTES,
+  MIN_VALID_VIDEO_BYTES
+} = require('../config');
+const {
   snapToStandardResolution,
   formatBytes,
   formatDuration,
   decodeHtmlEntities,
   humanizeUrlSlug
-} = require('../config');
-const { runYtDlp } = require('../binaries');
+} = require('../utils/format');
+const { runYtDlp } = require('../services/binaries.service');
 const { isPreviewOrJunkUrl } = require('./stream-utils');
 
 async function inspectViaYtDlp(targetUrl) {
