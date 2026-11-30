@@ -26,6 +26,13 @@
     </svg>
   `;
 
+  const SearchGlyph = () => html`
+    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+      <circle cx="11" cy="11" r="8"></circle>
+      <line x1="21" y1="21" x2="16.65" y2="16.65"></line>
+    </svg>
+  `;
+
   const CORE_SITES_DATA = [
     { name: 'youtube.com', label: 'YouTube', icon: YouTubeIcon, color: 'yt', category: 'social' },
     { name: 'instagram.com', label: 'Instagram', icon: InstagramIcon, color: 'ig', category: 'social' },
@@ -51,6 +58,14 @@
   ];
 
   const BADGE_COLOR_PALETTE = ['blue', 'sky', 'vk', 'dark', 'orange', 'red', 'slate', 'green', 'purple'];
+
+  const FILE_EXT_TLDS = new Set([
+    'js', 'ts', 'py', 'rb', 'go', 'rs', 'cpp', 'cs', 'java', 'php', 'html', 'css', 'json', 'xml',
+    'pdf', 'epub', 'mobi', 'txt', 'doc', 'docx', 'csv', 'md',
+    'mp3', 'mp4', 'mkv', 'avi', 'mov', 'webm', 'wav', 'flac', 'ogg', 'm4a',
+    'jpg', 'jpeg', 'png', 'gif', 'webp', 'svg', 'bmp', 'psd',
+    'zip', 'rar', '7z', 'tar', 'gz', 'iso', 'exe', 'dmg', 'apk', 'msi', 'deb'
+  ]);
 
   function createExtractorEntry(rawName) {
     const clean = rawName.replace(/[^a-zA-Z0-9]/g, '');
@@ -79,11 +94,19 @@
   }
 
   function isLikelyUrl(rawInput) {
-    if (!rawInput || rawInput.trim().length < 4) return false;
+    if (!rawInput) return false;
+    const trimmed = String(rawInput).trim();
+    if (trimmed.length < 4 || /\s/.test(trimmed)) return false;
+    if (/^(https?:\/\/|\/\/|www\.)/i.test(trimmed)) return true;
+
     try {
-      const parsed = new URL(normalizeClientUrl(rawInput));
-      const parts = parsed.hostname.split('.').filter(Boolean);
-      return parts.length >= 2 && parts[parts.length - 1].length >= 2;
+      const parsed = new URL(`https://${trimmed}`);
+      const parts = parsed.hostname.toLowerCase().split('.').filter(Boolean);
+      if (parts.length < 2) return false;
+      const tld = parts[parts.length - 1];
+      if (!/^[a-z]{2,24}$/.test(tld)) return false;
+      if (FILE_EXT_TLDS.has(tld) && parsed.pathname === '/') return false;
+      return parsed.pathname.length > 1;
     } catch {
       return false;
     }
@@ -231,15 +254,19 @@
       }
     }, []);
 
-    const resetInspector = useCallback(() => {
+    const clearInspectorState = useCallback(() => {
       abortControllerRef.current?.abort();
-      setUrlInput('');
       setMediaData(null);
       setApologyText('');
       setCanRetry(false);
       setIsLoading(false);
       setLoadingStage('');
     }, []);
+
+    const resetInspector = useCallback(() => {
+      clearInspectorState();
+      setUrlInput('');
+    }, [clearInspectorState]);
 
     return {
       urlInput,
@@ -252,6 +279,7 @@
       inspectedUrl,
       sitesCatalog,
       inspectUrl,
+      clearInspectorState,
       resetInspector
     };
   }
@@ -571,6 +599,8 @@
 
   function App() {
     const { SiteFooter, StaticPageView, isStaticPage } = window.OpenFetchPages || {};
+    const { useArchiveSearch, ArchiveResultsView, ArchiveRecentSearches } = window.OpenFetchArchive || {};
+    const archive = typeof useArchiveSearch === 'function' ? useArchiveSearch() : null;
 
     const getViewFromHash = useCallback(() => {
       const key = window.location.hash.replace(/^#/, '').toLowerCase();
@@ -593,25 +623,61 @@
       inspectedUrl,
       sitesCatalog,
       inspectUrl,
+      clearInspectorState,
       resetInspector
     } = useMediaInspector();
 
     const inputRef = useRef(null);
-    const isHomeCentered = activeView === 'home' && !mediaData && !isLoading;
+    const anyBusy = isLoading || Boolean(archive?.isSearching);
+    const isHomeCentered = activeView === 'home' && !mediaData && !isLoading && !archive?.isActive;
+    const isSearchKeyword = Boolean(urlInput.trim()) && !isLikelyUrl(urlInput);
+
+    const executeQuery = useCallback((rawText, forceRefresh = false) => {
+      const cleaned = (rawText || '').trim();
+      if (!cleaned) return;
+
+      if (isLikelyUrl(cleaned)) {
+        archive?.reset();
+        inspectUrl(cleaned, forceRefresh);
+      } else if (archive) {
+        clearInspectorState();
+        setSelectedSite(null);
+        archive.search(cleaned);
+      } else {
+        inspectUrl(cleaned, forceRefresh);
+      }
+    }, [archive, inspectUrl, clearInspectorState]);
+
+    const resetAll = useCallback(() => {
+      resetInspector();
+      archive?.reset();
+    }, [resetInspector, archive]);
 
     useEffect(() => {
-      const onKeyDown = (e) => {
+      if (!archive) return;
+      const params = new URLSearchParams(window.location.search);
+      const q = params.get('q');
+      const cat = params.get('cat');
+      const sort = params.get('sort');
+      if (q && !isLikelyUrl(q)) {
+        setUrlInput(q);
+        archive.search(q, cat, sort);
+      }
+    }, []);
+
+    useEffect(() => {
+      const onKeyDown = e => {
         if (activeView !== 'home') return;
         const activeTag = document.activeElement?.tagName;
         if (e.key === '/' && activeTag !== 'INPUT' && activeTag !== 'TEXTAREA') {
           e.preventDefault();
           inputRef.current?.focus();
         } else if (e.key === 'Escape' && activeTag === 'INPUT') {
-          resetInspector();
+          resetAll();
         }
       };
 
-      const onWindowPaste = (e) => {
+      const onWindowPaste = e => {
         if (activeView !== 'home') return;
         const activeTag = document.activeElement?.tagName;
         if (activeTag === 'INPUT' || activeTag === 'TEXTAREA') return;
@@ -619,7 +685,7 @@
         if (!pasted) return;
         e.preventDefault();
         setUrlInput(pasted);
-        inspectUrl(pasted);
+        executeQuery(pasted);
       };
 
       window.addEventListener('keydown', onKeyDown);
@@ -628,7 +694,7 @@
         window.removeEventListener('keydown', onKeyDown);
         window.removeEventListener('paste', onWindowPaste);
       };
-    }, [activeView, resetInspector, inspectUrl, setUrlInput]);
+    }, [activeView, resetAll, executeQuery, setUrlInput]);
 
     useEffect(() => {
       const onRouteChange = () => {
@@ -643,8 +709,11 @@
       };
     }, [getViewFromHash]);
 
-    const switchView = (viewName) => {
+    const switchView = (viewName, shouldResetHome = false) => {
       setActiveView(viewName);
+      if (shouldResetHome && viewName === 'home') {
+        resetAll();
+      }
       if (viewName === 'home') {
         if (window.location.hash) {
           window.history.pushState(null, '', window.location.pathname + window.location.search);
@@ -655,8 +724,9 @@
       window.scrollTo({ top: 0, behavior: 'smooth' });
     };
 
-    const handleSelectSite = (siteLabel) => {
+    const handleSelectSite = siteLabel => {
       setSelectedSite(siteLabel);
+      archive?.reset();
       switchView('home');
       setTimeout(() => {
         inputRef.current?.focus();
@@ -668,7 +738,7 @@
         const text = await navigator.clipboard.readText();
         if (text && text.trim()) {
           setUrlInput(text.trim());
-          await inspectUrl(text.trim());
+          executeQuery(text.trim());
         } else {
           inputRef.current?.focus();
         }
@@ -677,7 +747,7 @@
       }
     };
 
-    const handleInputPaste = (e) => {
+    const handleInputPaste = e => {
       const pasted = e.clipboardData?.getData('text');
       if (!pasted || !pasted.trim()) return;
       const el = e.currentTarget;
@@ -686,10 +756,10 @@
       const nextValue = (urlInput.slice(0, start) + pasted + urlInput.slice(end)).trim();
       e.preventDefault();
       setUrlInput(nextValue);
-      inspectUrl(nextValue);
+      executeQuery(nextValue);
     };
 
-    const handleInputChange = (e) => {
+    const handleInputChange = e => {
       const nextValue = e.target.value;
       const prevLen = urlInput.length;
       setUrlInput(nextValue);
@@ -703,17 +773,17 @@
         (inputType === 'insertFromPaste' || inputType === 'insertFromDrop' || jumpedInLength) &&
         isLikelyUrl(trimmed)
       ) {
-        inspectUrl(trimmed);
+        executeQuery(trimmed);
       }
     };
 
-    const handleFormSubmit = async (e) => {
+    const handleFormSubmit = e => {
       e.preventDefault();
       if (!urlInput.trim()) {
         inputRef.current?.focus();
         return;
       }
-      await inspectUrl(urlInput);
+      executeQuery(urlInput);
     };
 
     const BrandHeader = ({ subtitle }) => html`
@@ -735,7 +805,7 @@
             className="brand-identity"
             onClick=${e => {
               e.preventDefault();
-              switchView('home');
+              switchView('home', true);
             }}
           >
             <span className="brand-name" aria-label="OpenFetch"><span className="brand-o">O</span><span className="brand-p">p</span><span className="brand-e">e</span><span className="brand-n">n</span><span className="brand-fetch">Fetch</span></span>
@@ -758,13 +828,12 @@
                   <input
                     ref=${inputRef}
                     type="text"
-                    inputMode="url"
                     name="vd_stream_target_field"
                     className="omnibox-input"
                     value=${urlInput}
                     onPaste=${handleInputPaste}
                     onChange=${handleInputChange}
-                    placeholder=${selectedSite ? `Paste your ${selectedSite} link here` : 'Paste your video link here (e.g. youtube.com/watch?v=...)'}
+                    placeholder=${selectedSite ? `Paste your ${selectedSite} link here` : 'Paste a video link or search books, papers, movies, music, software...'}
                     autoComplete="off"
                     autoCorrect="off"
                     autoCapitalize="off"
@@ -780,20 +849,30 @@
                       Paste
                     </button>
                   `}
-                  ${isLoading && html`
+                  ${anyBusy && html`
                     <span className="omnibox-spinner" aria-label="Loading"></span>
                   `}
                   ${urlInput && html`
                     <button
                       type="button"
                       className="omnibox-clear-btn"
-                      title="Clear link"
+                      title="Clear"
                       onClick=${() => {
-                        resetInspector();
+                        resetAll();
                         inputRef.current?.focus();
                       }}
                     >
                       ×
+                    </button>
+                  `}
+                  ${isSearchKeyword && !anyBusy && html`
+                    <button
+                      type="submit"
+                      className="of-archive-inline-submit"
+                      title="Search public archives"
+                      aria-label="Search public archives"
+                    >
+                      <${SearchGlyph} />
                     </button>
                   `}
                 </form>
@@ -834,6 +913,27 @@
                   mediaData=${mediaData}
                   sourceUrl=${inspectedUrl}
                   onRefreshInspect=${() => inspectUrl(inspectedUrl, true)}
+                />
+              `}
+
+              ${ArchiveResultsView && archive && html`
+                <${ArchiveResultsView}
+                  archive=${archive}
+                  onRunSuggestion=${suggested => {
+                    setUrlInput(suggested);
+                    executeQuery(suggested);
+                  }}
+                />
+              `}
+
+              ${ArchiveRecentSearches && archive && !mediaData && !isLoading && !archive.isActive && html`
+                <${ArchiveRecentSearches}
+                  history=${archive.history}
+                  onSelect=${q => {
+                    setUrlInput(q);
+                    executeQuery(q);
+                  }}
+                  onClear=${archive.clearHistory}
                 />
               `}
             </section>

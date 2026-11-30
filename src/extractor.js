@@ -1455,9 +1455,7 @@ async function inspectViaYtDlp(targetUrl) {
       '--referer',
       parsed.origin + '/',
       '--user-agent',
-      BROWSER_UA,
-      '--add-header',
-      `Cookie:${DEFAULT_AGE_COOKIES}`
+      BROWSER_UA
     );
   }
 

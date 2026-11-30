@@ -816,8 +816,7 @@ async function streamMediaToResponse({ url, title, type = 'mp4', resolution = '7
     if (!isYouTube) {
       args.push(
         '--referer', refererToUse,
-        '--user-agent', BROWSER_UA,
-        '--add-header', `Cookie:${sessionCookies}`
+        '--user-agent', BROWSER_UA
       );
     }
 

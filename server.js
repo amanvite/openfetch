@@ -10,11 +10,11 @@ process.env.NODE_TLS_REJECT_UNAUTHORIZED = '0';
 
 // prevent any unexpected stream or socket abort from stopping the local server
 process.on('uncaughtException', err => {
-  console.error('[Video Downloader Recoverable Exception]:', err?.message || err);
+  console.error('[OpenFetch Recoverable Exception]:', err?.message || err);
 });
 
 process.on('unhandledRejection', reason => {
-  console.error('[Video Downloader Recoverable Rejection]:', reason?.message || reason);
+  console.error('[OpenFetch Recoverable Rejection]:', reason?.message || reason);
 });
 
 const express = require('express');
@@ -80,7 +80,7 @@ app.use(express.static(PUBLIC_DIR));
 app.get('/api/health', (req, res) => {
   res.json({
     status: 'ok',
-    name: 'Video Downloader',
+    name: 'OpenFetch',
     version: '10.1.0',
     runtime: 'local-node',
     uptimeSec: Math.round(process.uptime()),
@@ -182,7 +182,7 @@ app.post('/api/info', async (req, res) => {
 
   return res.status(422).json({
     error:
-      'We apologize, but Video Downloader could not find any downloadable video streams on this link. Please verify that the URL points directly to a public video.'
+      'We apologize, but OpenFetch could not find any downloadable video streams on this link. Please verify that the URL points directly to a public video.'
   });
 });
 
@@ -223,12 +223,12 @@ app.use((req, res) => {
 initLocalBinaries();
 
 const server = app.listen(PORT, () => {
-  console.log(`Video Downloader v10.1 running at http://localhost:${PORT}`);
+  console.log(`OpenFetch v10.1 running at http://localhost:${PORT}`);
 });
 
 server.on('error', err => {
   if (err && err.code === 'EADDRINUSE') {
-    console.error(`Port ${PORT} is already in use. Close the existing Video Downloader terminal or stop the process using port ${PORT}.`);
+    console.error(`Port ${PORT} is already in use. Close the existing OpenFetch terminal or stop the process using port ${PORT}.`);
     process.exit(1);
   }
   console.error('[Server Error]:', err?.message || err);
