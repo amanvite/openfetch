@@ -598,7 +598,16 @@
   }
 
   function App() {
-    const [activeView, setActiveView] = useState('home');
+    const { SiteFooter, StaticPageView, isStaticPage } = window.OpenFetchPages || {};
+
+    const getViewFromHash = useCallback(() => {
+      const key = window.location.hash.replace(/^#/, '').toLowerCase();
+      if (key === 'sites') return 'sites';
+      if (typeof isStaticPage === 'function' && isStaticPage(key)) return key;
+      return 'home';
+    }, [isStaticPage]);
+
+    const [activeView, setActiveView] = useState(getViewFromHash);
     const [selectedSite, setSelectedSite] = useState(null);
 
     const {
@@ -650,8 +659,28 @@
       };
     }, [activeView, resetInspector, inspectUrl, setUrlInput]);
 
+    useEffect(() => {
+      const onRouteChange = () => {
+        setActiveView(getViewFromHash());
+        window.scrollTo({ top: 0, behavior: 'smooth' });
+      };
+      window.addEventListener('hashchange', onRouteChange);
+      window.addEventListener('popstate', onRouteChange);
+      return () => {
+        window.removeEventListener('hashchange', onRouteChange);
+        window.removeEventListener('popstate', onRouteChange);
+      };
+    }, [getViewFromHash]);
+
     const switchView = (viewName) => {
       setActiveView(viewName);
+      if (viewName === 'home') {
+        if (window.location.hash) {
+          window.history.pushState(null, '', window.location.pathname + window.location.search);
+        }
+      } else if (window.location.hash !== `#${viewName}`) {
+        window.history.pushState(null, '', `#${viewName}`);
+      }
       window.scrollTo({ top: 0, behavior: 'smooth' });
     };
 
@@ -853,7 +882,24 @@
             </section>
           `}
 
+          ${StaticPageView && isStaticPage && isStaticPage(activeView) && html`
+            <section className="view-panel active">
+              <${BrandHeader} subtitle="" />
+              <${StaticPageView}
+                pageId=${activeView}
+                onBackHome=${() => switchView('home')}
+              />
+            </section>
+          `}
+
         </main>
+
+        ${SiteFooter && html`
+          <${SiteFooter}
+            activeView=${activeView}
+            onNavigate=${switchView}
+          />
+        `}
       </div>
     `;
   }
