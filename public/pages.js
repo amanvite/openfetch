@@ -202,13 +202,9 @@
       pageId === 'about'
         ? html`<${AboutPage} />`
         : pageId === 'privacy'
-        ? html`<${PrivacyPolicyPage} />`
-        : pageId === 'tos'
-        ? html`<${TosPage} />`
+        ? html`<${PrivacyPolicyPage} />` : pageId === 'tos' ? html`<${TosPage} />`
         : pageId === 'copyright'
-        ? html`<${CopyrightPage} />`
-        : pageId === 'contact'
-        ? html`<${ContactPage} />`
+        ? html`<${CopyrightPage} />` : pageId === 'contact' ? html`<${ContactPage} />`
         : null;
 
     if (!pageContent) return null;
@@ -239,8 +235,7 @@
           ${FOOTER_LINKS.map(item => html`
             <a
               key=${item.id}
-              href=${`#${item.id}`}
-              className=${`site-footer-link ${activeView === item.id ? 'active' : ''}`}
+              href=${`/${item.id}`} className=${`site-footer-link ${activeView === item.id ? 'active' : ''}`}
               onClick=${e => {
                 e.preventDefault();
                 onNavigate(item.id);

@@ -1,0 +1,205 @@
+const {
+  BROWSER_UA,
+  DEFAULT_AGE_COOKIES,
+  formatDuration,
+  decodeHtmlEntities
+} = require('../config');
+
+const CNV_ORIGINS = ['https://mp3yt.is', 'https://frame.y2meta-uk.com'];
+const YOUTUBE_VIDEO_REGEX =
+  /^(?:https?:\/\/)?(?:www\.)?(?:m\.|music\.)?(?:youtu\.be\/|youtube\.com\/(?:(?:watch)?\?(?:.*&)?v(?:i)?=|(?:embed|v|vi|shorts|live)\/))([0-9A-Za-z_-]{11})/;
+
+function extractYouTubeVideoId(targetUrl) {
+  if (!targetUrl) return null;
+  const match = String(targetUrl).trim().match(YOUTUBE_VIDEO_REGEX);
+  return match ? match[1] : null;
+}
+
+async function resolveYouTubeViaCnvCx(targetUrl) {
+  const videoId = extractYouTubeVideoId(targetUrl);
+  if (!videoId) return null;
+
+  const canonicalUrl = `https://www.youtube.com/watch?v=${videoId}`;
+  const resolutions = [1080, 720, 480, 360];
+  const videoFormats = resolutions.map(resolution => ({
+    resolution,
+    ext: 'mp4',
+    codec: 'Video (H.264 + AAC)',
+    sizeText: null
+  }));
+  const audioFormats = [
+    { bitrate: 320, label: '320 kbps', desc: 'MP3 High Bitrate Audio' },
+    { bitrate: 192, label: '192 kbps', desc: 'MP3 Standard Stereo Audio' },
+    { bitrate: 128, label: '128 kbps', desc: 'MP3 Compact Audio' }
+  ];
+
+  let meta = null;
+  let matchedOrigin = CNV_ORIGINS[0];
+
+  for (const origin of CNV_ORIGINS) {
+    try {
+      const infoRes = await fetch('https://cnv.cx/v2/getVideoInfo', {
+        method: 'POST',
+        headers: {
+          'User-Agent': BROWSER_UA,
+          'Accept': '*/*',
+          'Content-Type': 'application/x-www-form-urlencoded',
+          'Origin': origin,
+          'Referer': `${origin}/`
+        },
+        body: new URLSearchParams({ link: canonicalUrl }).toString(),
+        signal: AbortSignal.timeout(12000)
+      });
+
+      if (!infoRes.ok) continue;
+      const data = await infoRes.json().catch(() => null);
+      if (data && !data.error && (data.title || data.videoId)) {
+        meta = data;
+        matchedOrigin = origin;
+        break;
+      }
+    } catch (err) {
+      console.error(`[YouTube cnv.cx Info Error (${origin})]:`, err?.message || err);
+    }
+  }
+
+  if (!meta) {
+    try {
+      const keyRes = await fetch(`https://cnv.cx/v2/sanity/key?id=${encodeURIComponent(videoId)}`, {
+        headers: {
+          'User-Agent': BROWSER_UA,
+          'Accept': '*/*',
+          'Content-Type': 'application/json',
+          'Origin': CNV_ORIGINS[0],
+          'Referer': `${CNV_ORIGINS[0]}/`
+        },
+        signal: AbortSignal.timeout(10000)
+      });
+      const keyData = keyRes.ok ? await keyRes.json().catch(() => null) : null;
+      if (!keyData?.key) return null;
+
+      let oembed = null;
+      try {
+        const oeRes = await fetch(
+          `https://www.youtube.com/oembed?url=${encodeURIComponent(canonicalUrl)}&format=json`,
+          { headers: { 'User-Agent': BROWSER_UA }, signal: AbortSignal.timeout(6000) }
+        );
+        if (oeRes.ok) oembed = await oeRes.json();
+      } catch {}
+
+      meta = {
+        videoId,
+        title: oembed?.title || `YouTube Video (${videoId})`,
+        channelTitle: oembed?.author_name || null,
+        videoTime: null,
+        thumbnail: oembed?.thumbnail_url || `https://i.ytimg.com/vi/${videoId}/hqdefault.jpg`
+      };
+    } catch (err) {
+      console.error('[YouTube cnv.cx Fallback Error]:', err?.message || err);
+      return null;
+    }
+  }
+
+  let durationText = 'HD Video';
+  if (meta.videoTime !== undefined && meta.videoTime !== null && String(meta.videoTime).trim()) {
+    const rawTime = String(meta.videoTime).trim();
+    durationText = /^\d+$/.test(rawTime) ? formatDuration(Number(rawTime)) || 'HD Video' : rawTime;
+  }
+
+  const thumbnail =
+    meta.thumbnail && /^https?:\/\//i.test(meta.thumbnail)
+      ? meta.thumbnail
+      : `https://i.ytimg.com/vi/${videoId}/hqdefault.jpg`;
+
+  return {
+    provider: 'cnv_cx',
+    cnvOrigin: matchedOrigin,
+    videoId,
+    title: decodeHtmlEntities(meta.title || `YouTube Video (${videoId})`),
+    extractor: 'YouTube',
+    uploader: meta.channelTitle || null,
+    duration: durationText,
+    thumbnail,
+    resolutions,
+    videoFormats,
+    audioFormats,
+    streamsByRes: {},
+    bestAudioUrl: null,
+    bestAudioSize: null,
+    bestAudioUa: BROWSER_UA,
+    finalPageUrl: canonicalUrl,
+    cookieHeader: DEFAULT_AGE_COOKIES
+  };
+}
+
+async function convertViaCnvCx({ videoId, url, type = 'mp4', resolution = 720, bitrate = 320, preferredOrigin = null }) {
+  const resolvedId = videoId || extractYouTubeVideoId(url);
+  if (!resolvedId) return null;
+
+  const canonicalUrl = `https://www.youtube.com/watch?v=${resolvedId}`;
+  const originsToTry = preferredOrigin
+    ? [preferredOrigin, ...CNV_ORIGINS.filter(o => o !== preferredOrigin)]
+    : CNV_ORIGINS;
+
+  for (const origin of originsToTry) {
+    try {
+      const keyRes = await fetch(`https://cnv.cx/v2/sanity/key?id=${encodeURIComponent(resolvedId)}`, {
+        headers: {
+          'User-Agent': BROWSER_UA,
+          'Accept': '*/*',
+          'Content-Type': 'application/json',
+          'Origin': origin,
+          'Referer': `${origin}/`
+        },
+        signal: AbortSignal.timeout(12000)
+      });
+
+      if (!keyRes.ok) continue;
+      const keyData = await keyRes.json().catch(() => null);
+      if (!keyData?.key) continue;
+
+      const body = new URLSearchParams({
+        link: canonicalUrl,
+        format: type === 'mp3' ? 'mp3' : 'mp4',
+        audioBitrate: String(type === 'mp3' ? bitrate || 320 : 128),
+        videoQuality: String(resolution || 720),
+        filenameStyle: 'pretty',
+        vCodec: 'h264'
+      }).toString();
+
+      const convRes = await fetch('https://cnv.cx/v2/converter', {
+        method: 'POST',
+        headers: {
+          'User-Agent': BROWSER_UA,
+          'Accept': '*/*',
+          'Content-Type': 'application/x-www-form-urlencoded',
+          'Origin': origin,
+          'Referer': `${origin}/`,
+          'key': keyData.key
+        },
+        body,
+        signal: AbortSignal.timeout(60000)
+      });
+
+      if (!convRes.ok) continue;
+      const convData = await convRes.json().catch(() => null);
+      if (convData && !convData.error && convData.url) {
+        return { url: convData.url, origin };
+      }
+
+      if (convData?.errorMsg) {
+        console.error(`[YouTube cnv.cx Convert Error (${origin})]:`, convData.errorMsg);
+      }
+    } catch (err) {
+      console.error(`[YouTube cnv.cx Convert Error (${origin})]:`, err?.message || err);
+    }
+  }
+
+  return null;
+}
+
+module.exports = {
+  extractYouTubeVideoId,
+  resolveYouTubeViaCnvCx,
+  convertViaCnvCx
+};

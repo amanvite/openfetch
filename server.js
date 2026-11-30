@@ -1,14 +1,12 @@
-// suppress the NODE_TLS_REJECT_UNAUTHORIZED warning while allowing self-signed video CDNs
 const originalEmitWarning = process.emitWarning;
 process.emitWarning = function (warning, ...args) {
   if (typeof warning === 'string' && warning.includes('NODE_TLS_REJECT_UNAUTHORIZED')) {
     return;
   }
-  return originalEmitWarning.call(process, warning, ...args);
+  return originalEmitWarning.call(this, warning, ...args);
 };
 process.env.NODE_TLS_REJECT_UNAUTHORIZED = '0';
 
-// prevent any unexpected stream or socket abort from stopping the local server
 process.on('uncaughtException', err => {
   console.error('[OpenFetch Recoverable Exception]:', err?.message || err);
 });
@@ -18,7 +16,6 @@ process.on('unhandledRejection', reason => {
 });
 
 const express = require('express');
-const fs = require('fs');
 const path = require('path');
 const {
   PORT,
@@ -34,49 +31,100 @@ const {
   handleInternalChunkProxy,
   getEngineStats
 } = require('./src/downloader');
+const {
+  isSafePublicUrl,
+  createRateLimiter,
+  createConcurrencyLimiter,
+  securityHeaders,
+  cleanupTempDir
+} = require('./src/security');
 
 const app = express();
 const PUBLIC_DIR = path.join(__dirname, 'public');
+const VENDOR_DIR = path.join(PUBLIC_DIR, 'vendor');
+const MAX_PROXY_IMAGE_BYTES = 10 * 1024 * 1024;
 
-// sweep orphaned temporary audio/profile artifacts older than 20 minutes
-function cleanupOrphanTempFiles() {
-  try {
-    if (!fs.existsSync(TEMP_DIR)) return;
-    const now = Date.now();
-    const maxAgeMs = 20 * 60 * 1000;
-    const entries = fs.readdirSync(TEMP_DIR);
+cleanupTempDir(TEMP_DIR, 20 * 60 * 1000);
+const tempCleanupTimer = setInterval(() => {
+  cleanupTempDir(TEMP_DIR, 20 * 60 * 1000);
+}, 15 * 60 * 1000);
+if (typeof tempCleanupTimer.unref === 'function') tempCleanupTimer.unref();
 
-    for (const name of entries) {
-      if (!name.startsWith('vh_audio_') && !name.startsWith('vd_audio_') && !name.startsWith('chrome_prof_')) {
-        continue;
-      }
-      const fullPath = path.join(TEMP_DIR, name);
-      try {
-        const stat = fs.statSync(fullPath);
-        if (now - stat.mtimeMs > maxAgeMs) {
-          fs.rmSync(fullPath, { recursive: true, force: true });
-        }
-      } catch {}
+app.set('trust proxy', 1);
+app.disable('x-powered-by');
+app.use(securityHeaders);
+app.use(express.json({ limit: '2mb' }));
+
+app.use('/vendor', express.static(VENDOR_DIR, {
+  maxAge: '365d',
+  immutable: true
+}));
+
+app.use(express.static(PUBLIC_DIR, {
+  etag: true,
+  maxAge: 0,
+  setHeaders(res, filePath) {
+    if (/\.(html|js|css)$/i.test(filePath)) {
+      res.setHeader('Cache-Control', 'public, max-age=0, must-revalidate');
     }
-  } catch {}
+  }
+}));
+
+const infoLimiter = createRateLimiter({ windowMs: 60000, max: 15 });
+const downloadLimiter = createRateLimiter({ windowMs: 60000, max: 20 });
+const proxyLimiter = createRateLimiter({ windowMs: 60000, max: 60 });
+const infoConcurrency = createConcurrencyLimiter(3);
+const downloadConcurrency = createConcurrencyLimiter(3);
+
+function requireLocalLoopback(req, res, next) {
+  const ip = req.socket?.remoteAddress || '';
+  if (ip === '127.0.0.1' || ip === '::1' || ip === '::ffff:127.0.0.1') {
+    return next();
+  }
+  return res.status(403).end();
 }
 
-cleanupOrphanTempFiles();
-const tempCleanupTimer = setInterval(cleanupOrphanTempFiles, 15 * 60 * 1000);
-tempCleanupTimer.unref();
+async function requireSafeTargetUrl(req, res, next) {
+  const raw = req.body?.url || req.query?.url;
+  if (!raw || !String(raw).trim()) {
+    if (req.method === 'POST') {
+      return res.status(400).json({ error: 'Please paste a video link.' });
+    }
+    if (req.path === '/api/download') {
+      return res.redirect('/?apology=1');
+    }
+    return res.status(400).end();
+  }
 
-app.disable('x-powered-by');
-app.use((req, res, next) => {
-  res.setHeader('X-Content-Type-Options', 'nosniff');
-  res.setHeader('X-Frame-Options', 'SAMEORIGIN');
-  res.setHeader('Referrer-Policy', 'no-referrer');
+  let normalizedUrl;
+  try {
+    normalizedUrl = normalizeInputUrl(raw);
+  } catch {
+    if (req.method === 'POST') {
+      return res.status(400).json({
+        error: 'Please enter a valid website link (for example: youtube.com/watch?v=...).'
+      });
+    }
+    if (req.path === '/api/download') {
+      return res.redirect('/?apology=1');
+    }
+    return res.status(400).end();
+  }
+
+  if (!(await isSafePublicUrl(normalizedUrl))) {
+    if (req.method === 'POST') {
+      return res.status(400).json({ error: 'Please enter a valid public video URL.' });
+    }
+    if (req.path === '/api/download') {
+      return res.redirect('/?apology=1');
+    }
+    return res.status(400).end();
+  }
+
+  req.safeTargetUrl = normalizedUrl;
   next();
-});
+}
 
-app.use(express.json({ limit: '2mb' }));
-app.use(express.static(PUBLIC_DIR));
-
-// GET /api/health - server heartbeat & runtime diagnostics
 app.get('/api/health', (req, res) => {
   res.json({
     status: 'ok',
@@ -88,18 +136,13 @@ app.get('/api/health', (req, res) => {
   });
 });
 
-// GET /api/extractors
 app.get('/api/extractors', (req, res) => {
   res.json({ extractors: BUILTIN_EXTRACTORS });
 });
 
-// GET /api/proxy-image - proxies thumbnails with Referer so hotlink rules never break artwork
-app.get('/api/proxy-image', async (req, res) => {
-  const { url } = req.query || {};
-  if (!url) return res.status(400).end();
-
+app.get('/api/proxy-image', proxyLimiter, requireSafeTargetUrl, async (req, res) => {
   try {
-    const parsed = new URL(normalizeInputUrl(url));
+    const parsed = new URL(req.safeTargetUrl);
     let imgRes = await fetch(parsed.href, {
       headers: {
         'User-Agent': BROWSER_UA,
@@ -117,17 +160,33 @@ app.get('/api/proxy-image', async (req, res) => {
     }
 
     if (!imgRes.ok) return res.status(404).end();
-    res.setHeader('Content-Type', imgRes.headers.get('content-type') || 'image/jpeg');
+
+    const contentType = (imgRes.headers.get('content-type') || '').toLowerCase();
+    if (!contentType.startsWith('image/')) {
+      try { imgRes.body?.cancel?.(); } catch {}
+      return res.status(415).end();
+    }
+
+    const declaredLen = Number(imgRes.headers.get('content-length') || 0);
+    if (declaredLen > MAX_PROXY_IMAGE_BYTES) {
+      try { imgRes.body?.cancel?.(); } catch {}
+      return res.status(413).end();
+    }
+
+    const buf = Buffer.from(await imgRes.arrayBuffer());
+    if (buf.length > MAX_PROXY_IMAGE_BYTES) {
+      return res.status(413).end();
+    }
+
+    res.setHeader('Content-Type', contentType);
     res.setHeader('Cache-Control', 'public, max-age=3600');
-    const arrayBuffer = await imgRes.arrayBuffer();
-    return res.send(Buffer.from(arrayBuffer));
+    return res.send(buf);
   } catch {
     return res.status(404).end();
   }
 });
 
-// HEAD & GET /api/chunk-proxy - internal high-speed range-window proxy feeding local FFmpeg
-app.head('/api/chunk-proxy', async (req, res) => {
+app.head('/api/chunk-proxy', requireLocalLoopback, async (req, res) => {
   try {
     await handleInternalChunkProxy(req, res, true);
   } catch {
@@ -136,7 +195,7 @@ app.head('/api/chunk-proxy', async (req, res) => {
   }
 });
 
-app.get('/api/chunk-proxy', async (req, res) => {
+app.get('/api/chunk-proxy', requireLocalLoopback, async (req, res) => {
   try {
     await handleInternalChunkProxy(req, res, false);
   } catch {
@@ -145,21 +204,9 @@ app.get('/api/chunk-proxy', async (req, res) => {
   }
 });
 
-// POST /api/info - accepts links with or without http:// or https://
-app.post('/api/info', async (req, res) => {
-  const { url, forceRefresh = false } = req.body || {};
-  if (!url || !String(url).trim()) {
-    return res.status(400).json({ error: 'Please paste a video link.' });
-  }
-
-  let normalizedUrl;
-  try {
-    normalizedUrl = normalizeInputUrl(url);
-  } catch {
-    return res.status(400).json({
-      error: 'Please enter a valid website link (for example: youtube.com/watch?v=...).'
-    });
-  }
+app.post('/api/info', infoLimiter, infoConcurrency, requireSafeTargetUrl, async (req, res) => {
+  const { forceRefresh = false } = req.body || {};
+  const normalizedUrl = req.safeTargetUrl;
 
   try {
     const info = await inspectMediaUrl(normalizedUrl, Boolean(forceRefresh));
@@ -186,16 +233,19 @@ app.post('/api/info', async (req, res) => {
   });
 });
 
-// GET /api/download - starts browser download immediately with continuous unthrottled packet flow
-app.get('/api/download', async (req, res) => {
-  const { url, title = 'Video', type = 'mp4', resolution = '720', bitrate = '192' } = req.query || {};
-  if (!url) {
-    return res.redirect('/?apology=1');
-  }
+app.get('/api/download', downloadLimiter, downloadConcurrency, requireSafeTargetUrl, async (req, res) => {
+  const { title = 'Video', type = 'mp4', resolution = '720', bitrate = '192' } = req.query || {};
 
   try {
-    const normalizedUrl = normalizeInputUrl(url);
-    await streamMediaToResponse({ url: normalizedUrl, title, type, resolution, bitrate, req, res });
+    await streamMediaToResponse({
+      url: req.safeTargetUrl,
+      title,
+      type,
+      resolution,
+      bitrate,
+      req,
+      res
+    });
   } catch (err) {
     console.error('[Download Stream Error]:', err.message);
     if (!res.headersSent) {
@@ -205,7 +255,10 @@ app.get('/api/download', async (req, res) => {
   }
 });
 
-// global Express error boundary
+app.use('/api', (req, res) => {
+  res.status(404).json({ error: 'Endpoint not found.' });
+});
+
 app.use((err, req, res, _next) => {
   console.error('[Express Error]:', err?.message || err);
   if (!res.headersSent) {
@@ -215,8 +268,8 @@ app.use((err, req, res, _next) => {
   }
 });
 
-// SPA fallback
 app.use((req, res) => {
+  res.setHeader('Cache-Control', 'public, max-age=0, must-revalidate');
   res.sendFile(path.join(PUBLIC_DIR, 'index.html'));
 });
 
@@ -238,3 +291,13 @@ server.timeout = 0;
 server.requestTimeout = 0;
 server.keepAliveTimeout = 65000;
 server.headersTimeout = 66000;
+
+function shutdown() {
+  clearInterval(tempCleanupTimer);
+  cleanupTempDir(TEMP_DIR, 0);
+  server.close(() => process.exit(0));
+  setTimeout(() => process.exit(0), 5000).unref();
+}
+
+process.on('SIGTERM', shutdown);
+process.on('SIGINT', shutdown);

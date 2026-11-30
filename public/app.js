@@ -2,6 +2,58 @@
   const { useState, useEffect, useRef, useMemo, useCallback } = window.React;
   const html = window.htm.bind(window.React.createElement);
 
+  class AppErrorBoundary extends window.React.Component {
+    constructor(props) {
+      super(props);
+      this.state = { hasError: false };
+    }
+
+    static getDerivedStateFromError() {
+      return { hasError: true };
+    }
+
+    render() {
+      if (this.state.hasError) {
+        return html`
+          <div style=${{
+            minHeight: '100vh',
+            display: 'flex',
+            flexDirection: 'column',
+            alignItems: 'center',
+            justifyContent: 'center',
+            padding: '24px',
+            textAlign: 'center',
+            background: '#ffffff'
+          }}>
+            <h1 style=${{ fontSize: '1.35rem', fontWeight: 700, color: '#090d16', marginBottom: '8px' }}>
+              Something went wrong
+            </h1>
+            <p style=${{ color: '#64748b', fontSize: '0.92rem', marginBottom: '18px' }}>
+              OpenFetch ran into an unexpected interface error.
+            </p>
+            <button
+              type="button"
+              onClick=${() => window.location.reload()}
+              style=${{
+                background: '#090d16',
+                color: '#ffffff',
+                border: 'none',
+                borderRadius: '9999px',
+                padding: '10px 22px',
+                fontSize: '0.88rem',
+                fontWeight: 600,
+                cursor: 'pointer'
+              }}
+            >
+              Reload
+            </button>
+          </div>
+        `;
+      }
+      return this.props.children;
+    }
+  }
+
   const YouTubeIcon = () => html`
     <svg viewBox="0 0 24 24">
       <path d="M21.58 7.19c-.23-.86-.91-1.54-1.77-1.77C18.25 5 12 5 12 5s-6.25 0-7.81.42c-.86.23-1.54.91-1.77 1.77C2 8.75 2 12 2 12s0 3.25.42 4.81c.23.86.91 1.54 1.77 1.77C5.75 19 12 19 12 19s6.25 0 7.81-.42c.86-.23 1.54-.91 1.77-1.77C22 15.25 22 12 22 12s0-3.25-.42-4.81zM10 15V9l5.2 3-5.2 3z" />
@@ -237,7 +289,7 @@
 
         if (!serverOnline) {
           setApologyText(
-            'Cannot reach the local OpenFetch server on localhost:3000. Make sure "npm start" is running in your terminal, then click Retry.'
+            'Cannot reach the OpenFetch server right now. Please try again in a moment.'
           );
         } else {
           setApologyText(
@@ -599,17 +651,22 @@
 
   function App() {
     const { SiteFooter, StaticPageView, isStaticPage } = window.OpenFetchPages || {};
-    const { useArchiveSearch, ArchiveResultsView, ArchiveRecentSearches } = window.OpenFetchArchive || {};
-    const archive = typeof useArchiveSearch === 'function' ? useArchiveSearch() : null;
+    const archiveMod = window.OpenFetchArchive || null;
+    const archive = archiveMod ? archiveMod.useArchiveSearch() : null;
 
-    const getViewFromHash = useCallback(() => {
-      const key = window.location.hash.replace(/^#/, '').toLowerCase();
-      if (key === 'sites') return 'sites';
-      if (typeof isStaticPage === 'function' && isStaticPage(key)) return key;
+    const getViewFromLocation = useCallback(() => {
+      const pathKey = window.location.pathname.replace(/^\/+|\/+$/g, '').toLowerCase();
+      if (pathKey === 'sites') return 'sites';
+      if (typeof isStaticPage === 'function' && isStaticPage(pathKey)) return pathKey;
+
+      const hashKey = window.location.hash.replace(/^#/, '').toLowerCase();
+      if (hashKey === 'sites') return 'sites';
+      if (typeof isStaticPage === 'function' && isStaticPage(hashKey)) return hashKey;
+
       return 'home';
     }, [isStaticPage]);
 
-    const [activeView, setActiveView] = useState(getViewFromHash);
+    const [activeView, setActiveView] = useState(getViewFromLocation);
     const [selectedSite, setSelectedSite] = useState(null);
 
     const {
@@ -652,6 +709,13 @@
       resetInspector();
       archive?.reset();
     }, [resetInspector, archive]);
+
+    useEffect(() => {
+      const hashKey = window.location.hash.replace(/^#/, '').toLowerCase();
+      if (hashKey && (hashKey === 'sites' || (typeof isStaticPage === 'function' && isStaticPage(hashKey)))) {
+        window.history.replaceState(null, '', `/${hashKey}`);
+      }
+    }, [isStaticPage]);
 
     useEffect(() => {
       if (!archive) return;
@@ -698,7 +762,7 @@
 
     useEffect(() => {
       const onRouteChange = () => {
-        setActiveView(getViewFromHash());
+        setActiveView(getViewFromLocation());
         window.scrollTo({ top: 0, behavior: 'smooth' });
       };
       window.addEventListener('hashchange', onRouteChange);
@@ -707,19 +771,20 @@
         window.removeEventListener('hashchange', onRouteChange);
         window.removeEventListener('popstate', onRouteChange);
       };
-    }, [getViewFromHash]);
+    }, [getViewFromLocation]);
 
     const switchView = (viewName, shouldResetHome = false) => {
       setActiveView(viewName);
       if (shouldResetHome && viewName === 'home') {
         resetAll();
       }
-      if (viewName === 'home') {
-        if (window.location.hash) {
-          window.history.pushState(null, '', window.location.pathname + window.location.search);
-        }
-      } else if (window.location.hash !== `#${viewName}`) {
-        window.history.pushState(null, '', `#${viewName}`);
+      const targetPath = viewName === 'home' ? '/' : `/${viewName}`;
+      const targetUrl =
+        viewName === 'home' && !shouldResetHome
+          ? `${targetPath}${window.location.search}`
+          : targetPath;
+      if (window.location.pathname + window.location.search + window.location.hash !== targetUrl) {
+        window.history.pushState(null, '', targetUrl);
       }
       window.scrollTo({ top: 0, behavior: 'smooth' });
     };
@@ -802,6 +867,7 @@
         `}
         <div>
           <a
+            href="/"
             className="brand-identity"
             onClick=${e => {
               e.preventDefault();
@@ -879,7 +945,15 @@
 
                 <p className="supported-sites-notice">
                   Compatible with YouTube, Instagram and${' '}
-                  <a onClick=${() => switchView('sites')}>170+ platforms</a>.
+                  <a
+                    href="/sites"
+                    onClick=${e => {
+                      e.preventDefault();
+                      switchView('sites');
+                    }}
+                  >
+                    170+ platforms
+                  </a>.
                 </p>
               </div>
 
@@ -916,8 +990,8 @@
                 />
               `}
 
-              ${ArchiveResultsView && archive && html`
-                <${ArchiveResultsView}
+              ${archiveMod && archive && html`
+                <${archiveMod.ArchiveResultsView}
                   archive=${archive}
                   onRunSuggestion=${suggested => {
                     setUrlInput(suggested);
@@ -926,8 +1000,8 @@
                 />
               `}
 
-              ${ArchiveRecentSearches && archive && !mediaData && !isLoading && !archive.isActive && html`
-                <${ArchiveRecentSearches}
+              ${archiveMod && archive && !mediaData && !isLoading && !archive.isActive && html`
+                <${archiveMod.ArchiveRecentSearches}
                   history=${archive.history}
                   onSelect=${q => {
                     setUrlInput(q);
@@ -975,6 +1049,6 @@
   const container = document.getElementById('root');
   if (container) {
     const root = window.ReactDOM.createRoot(container);
-    root.render(html`<${App} />`);
+    root.render(html`<${AppErrorBoundary}><${App} /></${AppErrorBoundary}>`);
   }
 })();
