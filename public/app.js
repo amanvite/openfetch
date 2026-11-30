@@ -2,13 +2,6 @@
   const { useState, useEffect, useRef, useMemo, useCallback } = window.React;
   const html = window.htm.bind(window.React.createElement);
 
-  const SearchButtonIcon = () => html`
-    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.3" strokeLinecap="round" strokeLinejoin="round">
-      <circle cx="11" cy="11" r="7"></circle>
-      <line x1="20" y1="20" x2="16.2" y2="16.2"></line>
-    </svg>
-  `;
-
   const YouTubeIcon = () => html`
     <svg viewBox="0 0 24 24">
       <path d="M21.58 7.19c-.23-.86-.91-1.54-1.77-1.77C18.25 5 12 5 12 5s-6.25 0-7.81.42c-.86.23-1.54.91-1.77 1.77C2 8.75 2 12 2 12s0 3.25.42 4.81c.23.86.91 1.54 1.77 1.77C5.75 19 12 19 12 19s6.25 0 7.81-.42c.86-.23 1.54-.91 1.77-1.77C22 15.25 22 12 22 12s0-3.25-.42-4.81zM10 15V9l5.2 3-5.2 3z" />
@@ -83,6 +76,17 @@
     if (trimmed.startsWith('//')) return `https:${trimmed}`;
     if (!/^https?:\/\//i.test(trimmed)) return `https://${trimmed}`;
     return trimmed;
+  }
+
+  function isLikelyUrl(rawInput) {
+    if (!rawInput || rawInput.trim().length < 4) return false;
+    try {
+      const parsed = new URL(normalizeClientUrl(rawInput));
+      const parts = parsed.hostname.split('.').filter(Boolean);
+      return parts.length >= 2 && parts[parts.length - 1].length >= 2;
+    } catch {
+      return false;
+    }
   }
 
   function detectHostLabel(rawInput) {
@@ -596,7 +600,6 @@
   function App() {
     const [activeView, setActiveView] = useState('home');
     const [selectedSite, setSelectedSite] = useState(null);
-    const [inputUnlocked, setInputUnlocked] = useState(false);
 
     const {
       urlInput,
@@ -622,15 +625,30 @@
         const activeTag = document.activeElement?.tagName;
         if (e.key === '/' && activeTag !== 'INPUT' && activeTag !== 'TEXTAREA') {
           e.preventDefault();
-          setInputUnlocked(true);
           inputRef.current?.focus();
         } else if (e.key === 'Escape' && activeTag === 'INPUT') {
           resetInspector();
         }
       };
+
+      const onWindowPaste = (e) => {
+        if (activeView !== 'home') return;
+        const activeTag = document.activeElement?.tagName;
+        if (activeTag === 'INPUT' || activeTag === 'TEXTAREA') return;
+        const pasted = e.clipboardData?.getData('text')?.trim();
+        if (!pasted) return;
+        e.preventDefault();
+        setUrlInput(pasted);
+        inspectUrl(pasted);
+      };
+
       window.addEventListener('keydown', onKeyDown);
-      return () => window.removeEventListener('keydown', onKeyDown);
-    }, [activeView, resetInspector]);
+      window.addEventListener('paste', onWindowPaste);
+      return () => {
+        window.removeEventListener('keydown', onKeyDown);
+        window.removeEventListener('paste', onWindowPaste);
+      };
+    }, [activeView, resetInspector, inspectUrl, setUrlInput]);
 
     const switchView = (viewName) => {
       setActiveView(viewName);
@@ -641,7 +659,6 @@
       setSelectedSite(siteLabel);
       switchView('home');
       setTimeout(() => {
-        setInputUnlocked(true);
         inputRef.current?.focus();
       }, 100);
     };
@@ -650,23 +667,49 @@
       try {
         const text = await navigator.clipboard.readText();
         if (text && text.trim()) {
-          setInputUnlocked(true);
           setUrlInput(text.trim());
           await inspectUrl(text.trim());
         } else {
-          setInputUnlocked(true);
           inputRef.current?.focus();
         }
       } catch {
-        setInputUnlocked(true);
         inputRef.current?.focus();
+      }
+    };
+
+    const handleInputPaste = (e) => {
+      const pasted = e.clipboardData?.getData('text');
+      if (!pasted || !pasted.trim()) return;
+      const el = e.currentTarget;
+      const start = el.selectionStart ?? urlInput.length;
+      const end = el.selectionEnd ?? urlInput.length;
+      const nextValue = (urlInput.slice(0, start) + pasted + urlInput.slice(end)).trim();
+      e.preventDefault();
+      setUrlInput(nextValue);
+      inspectUrl(nextValue);
+    };
+
+    const handleInputChange = (e) => {
+      const nextValue = e.target.value;
+      const prevLen = urlInput.length;
+      setUrlInput(nextValue);
+
+      const trimmed = nextValue.trim();
+      if (!trimmed) return;
+
+      const inputType = e.nativeEvent?.inputType || '';
+      const jumpedInLength = nextValue.length - prevLen >= 8;
+      if (
+        (inputType === 'insertFromPaste' || inputType === 'insertFromDrop' || jumpedInLength) &&
+        isLikelyUrl(trimmed)
+      ) {
+        inspectUrl(trimmed);
       }
     };
 
     const handleFormSubmit = async (e) => {
       e.preventDefault();
       if (!urlInput.trim()) {
-        setInputUnlocked(true);
         inputRef.current?.focus();
         return;
       }
@@ -722,9 +765,8 @@
                     name="vd_stream_target_field"
                     className="omnibox-input"
                     value=${urlInput}
-                    readOnly=${!inputUnlocked}
-                    onFocus=${() => setInputUnlocked(true)}
-                    onChange=${e => setUrlInput(e.target.value)}
+                    onPaste=${handleInputPaste}
+                    onChange=${handleInputChange}
                     placeholder=${selectedSite ? `Paste your ${selectedSite} link here` : 'Paste your video link here (e.g. youtube.com/watch?v=...)'}
                     autoComplete="off"
                     autoCorrect="off"
@@ -741,6 +783,9 @@
                       Paste
                     </button>
                   `}
+                  ${isLoading && html`
+                    <span className="omnibox-spinner" aria-label="Loading"></span>
+                  `}
                   ${urlInput && html`
                     <button
                       type="button"
@@ -754,21 +799,10 @@
                       ×
                     </button>
                   `}
-                  <button
-                    type="submit"
-                    className="omnibox-search-btn"
-                    title="Search video streams"
-                    aria-label="Search video streams"
-                    disabled=${isLoading}
-                  >
-                    ${isLoading
-                      ? html`<span className="btn-spinner"></span>`
-                      : html`<${SearchButtonIcon} />`}
-                  </button>
                 </form>
 
                 <p className="supported-sites-notice">
-                  Compatible with YouTube, Instagram, X, TikTok, Vimeo, and${' '}
+                  Compatible with YouTube, Instagram and${' '}
                   <a onClick=${() => switchView('sites')}>170+ platforms</a>.
                 </p>
               </div>
