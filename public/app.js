@@ -89,19 +89,6 @@
     }
   }
 
-  function detectHostLabel(rawInput) {
-    if (!rawInput || rawInput.trim().length < 4) return null;
-    try {
-      const parsed = new URL(normalizeClientUrl(rawInput));
-      if (!parsed.hostname.includes('.')) return null;
-      const host = parsed.hostname.replace(/^www\./i, '').split('.')[0];
-      if (!host) return null;
-      return host.slice(0, 12).toUpperCase();
-    } catch {
-      return null;
-    }
-  }
-
   async function postJsonWithRetry(endpoint, payload, signal) {
     let lastError = null;
     for (let attempt = 0; attempt < 2; attempt++) {
@@ -369,13 +356,12 @@
           <div className="media-summary-col">
             <h3 className="media-heading">${mediaData.title || 'Video Stream'}</h3>
 
-            <div className="media-badge-row">
-              ${mediaData.extractor && html`<span className="meta-pill">Source: ${mediaData.extractor}</span>`}
-              ${mediaData.uploader && html`<span className="meta-pill">Channel: ${mediaData.uploader}</span>`}
-              <span className="meta-pill verified">
-                ${videoFormats.length} Verified ${videoFormats.length === 1 ? 'Quality' : 'Qualities'}
-              </span>
-            </div>
+            ${(mediaData.extractor || mediaData.uploader) && html`
+              <div className="media-badge-row">
+                ${mediaData.extractor && html`<span className="meta-pill">Source: ${mediaData.extractor}</span>`}
+                ${mediaData.uploader && html`<span className="meta-pill">Channel: ${mediaData.uploader}</span>`}
+              </div>
+            `}
 
             <div className="primary-action-bar">
               <select
@@ -447,81 +433,67 @@
         </div>
 
         ${showVideoSection && html`
-          <div>
-            <div className="stream-group-header">
-              <span>Available Video Streams (MP4)</span>
-              <span>Codec & Size</span>
-            </div>
-
-            <div className="stream-bento-list">
-              ${videoFormats.map(vf => {
-                const res = vf.resolution;
-                const isUhd = res >= 1440;
-                const badge =
-                  res >= 2160
-                    ? '4K UHD'
-                    : res >= 1440
-                    ? '2K QHD'
-                    : res >= 1080
-                    ? 'Full HD'
-                    : res >= 720
-                    ? 'HD'
-                    : 'SD';
-                const rowParams = { url: sourceUrl, title: mediaData.title, type: 'mp4', resolution: res };
-                const rowKey = `mp4-${res}`;
-                return html`
-                  <div key=${rowKey} className="stream-bento-row">
-                    <div className="stream-row-left">
-                      <span className="stream-format-name">MP4 ${res}p</span>
-                      <span className=${`res-tag ${isUhd ? 'uhd' : ''}`}>${badge}</span>
-                      <span className="stream-spec-meta">${vf.codec || 'Video (H.264 + AAC)'}</span>
-                      ${vf.sizeText && html`<span className="size-pill">${vf.sizeText}</span>`}
-                    </div>
-
-                    <a
-                      href=${buildDirectDownloadHref(rowParams)}
-                      className="table-dl-btn"
-                      download
-                    >
-                      Download ${res}p MP4
-                    </a>
+          <div className="stream-bento-list" style=${{ marginTop: '14px' }}>
+            ${videoFormats.map(vf => {
+              const res = vf.resolution;
+              const isUhd = res >= 1440;
+              const badge =
+                res >= 2160
+                  ? '4K UHD'
+                  : res >= 1440
+                  ? '2K QHD'
+                  : res >= 1080
+                  ? 'Full HD'
+                  : res >= 720
+                  ? 'HD'
+                  : 'SD';
+              const rowParams = { url: sourceUrl, title: mediaData.title, type: 'mp4', resolution: res };
+              const rowKey = `mp4-${res}`;
+              return html`
+                <div key=${rowKey} className="stream-bento-row">
+                  <div className="stream-row-left">
+                    <span className="stream-format-name">MP4 ${res}p</span>
+                    <span className=${`res-tag ${isUhd ? 'uhd' : ''}`}>${badge}</span>
+                    <span className="stream-spec-meta">${vf.codec || 'Video (H.264 + AAC)'}</span>
+                    ${vf.sizeText && html`<span className="size-pill">${vf.sizeText}</span>`}
                   </div>
-                `;
-              })}
-            </div>
+
+                  <a
+                    href=${buildDirectDownloadHref(rowParams)}
+                    className="table-dl-btn"
+                    download
+                  >
+                    Download ${res}p MP4
+                  </a>
+                </div>
+              `;
+            })}
           </div>
         `}
 
         ${showAudioSection && html`
-          <div>
-            <div className="stream-group-header" style=${{ marginTop: '20px' }}>
-              <span>Direct Audio Extraction (MP3)</span>
-              <span>Bitrate Profile</span>
-            </div>
-
-            <div className="stream-bento-list">
-              ${audioFormats.map(item => {
-                const rowParams = { url: sourceUrl, title: mediaData.title, type: 'mp3', bitrate: item.bitrate };
-                const rowKey = `mp3-${item.bitrate}`;
-                return html`
-                  <div key=${rowKey} className="stream-bento-row">
-                    <div className="stream-row-left">
-                      <span className="stream-format-name">MP3 ${item.label}</span>
-                      <span className="res-tag audio-tag">AUDIO</span>
-                      <span className="stream-spec-meta">${item.desc} / All Media Players</span>
-                    </div>
-
-                    <a
-                      href=${buildDirectDownloadHref(rowParams)}
-                      className="table-dl-btn audio-dl-btn"
-                      download
-                    >
-                      Download MP3
-                    </a>
+          <div className="stream-bento-list" style=${{ marginTop: showVideoSection ? '8px' : '14px' }}>
+            ${audioFormats.map(item => {
+              const rowParams = { url: sourceUrl, title: mediaData.title, type: 'mp3', bitrate: item.bitrate };
+              const rowKey = `mp3-${item.bitrate}`;
+              return html`
+                <div key=${rowKey} className="stream-bento-row">
+                  <div className="stream-row-left">
+                    <span className="stream-format-name">MP3 ${item.label}</span>
+                    <span className="res-tag audio-tag">AUDIO</span>
+                    <span className="stream-spec-meta">${item.desc} / All Media Players</span>
                   </div>
-                `;
-              })}
-            </div>
+
+                  <a
+                    href=${buildDirectDownloadHref(rowParams)}
+                    className="table-dl-btn audio-dl-btn"
+                    download
+                  >
+                    Download MP3
+                  </a>
+                </div>
+              `;
+            })}
           </div>
         `}
       </div>
@@ -625,7 +597,6 @@
     } = useMediaInspector();
 
     const inputRef = useRef(null);
-    const detectedHost = useMemo(() => detectHostLabel(urlInput), [urlInput]);
     const isHomeCentered = activeView === 'home' && !mediaData && !isLoading;
 
     useEffect(() => {
@@ -784,9 +755,6 @@
 
               <div className="search-box-wrap">
                 <form className="google-omnibox" onSubmit=${handleFormSubmit} autoComplete="off" noValidate>
-                  ${detectedHost && html`
-                    <span className="detected-host-tag">${detectedHost}</span>
-                  `}
                   <input
                     ref=${inputRef}
                     type="text"
