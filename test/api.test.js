@@ -32,13 +32,6 @@ test('GET /api/health returns service status and security headers', async () => 
   assert.equal(body.name, 'OpenFetch');
 });
 
-test('GET /api/extractors returns non-empty list', async () => {
-  const res = await fetch(`${baseUrl}/api/extractors`);
-  assert.equal(res.status, 200);
-  const body = await res.json();
-  assert.ok(Array.isArray(body.extractors) && body.extractors.length > 100);
-});
-
 test('POST /api/info rejects private loopback URLs', async () => {
   const res = await fetch(`${baseUrl}/api/info`, {
     method: 'POST',

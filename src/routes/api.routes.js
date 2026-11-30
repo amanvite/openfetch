@@ -1,6 +1,5 @@
 const express = require('express');
 const { APP_NAME, APP_VERSION } = require('../config');
-const { BUILTIN_EXTRACTORS } = require('../config/extractors');
 const {
   createRateLimiter,
   createConcurrencyLimiter,
@@ -32,10 +31,6 @@ router.get('/health', (req, res) => {
     uptimeSec: Math.round(process.uptime()),
     stats: getEngineStats()
   });
-});
-
-router.get('/extractors', (req, res) => {
-  res.json({ extractors: BUILTIN_EXTRACTORS });
 });
 
 router.get('/proxy-image', proxyLimiter, requireSafeTargetUrl({ onFail: 'status' }), async (req, res) => {

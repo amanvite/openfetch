@@ -1,5 +1,5 @@
 (function () {
-  const { useState, useEffect, useRef, useMemo, useCallback } = window.React;
+  const { useState, useEffect, useRef, useCallback } = window.React;
   const html = window.htm.bind(window.React.createElement);
 
   class AppErrorBoundary extends window.React.Component {
@@ -54,62 +54,12 @@
     }
   }
 
-  const YouTubeIcon = () => html`
-    <svg viewBox="0 0 24 24">
-      <path d="M21.58 7.19c-.23-.86-.91-1.54-1.77-1.77C18.25 5 12 5 12 5s-6.25 0-7.81.42c-.86.23-1.54.91-1.77 1.77C2 8.75 2 12 2 12s0 3.25.42 4.81c.23.86.91 1.54 1.77 1.77C5.75 19 12 19 12 19s6.25 0 7.81-.42c.86-.23 1.54-.91 1.77-1.77C22 15.25 22 12 22 12s0-3.25-.42-4.81zM10 15V9l5.2 3-5.2 3z" />
-    </svg>
-  `;
-
-  const InstagramIcon = () => html`
-    <svg viewBox="0 0 24 24">
-      <path d="M7.8 2h8.4C19.4 2 22 4.6 22 7.8v8.4a5.8 5.8 0 0 1-5.8 5.8H7.8C4.6 22 2 19.4 2 16.2V7.8A5.8 5.8 0 0 1 7.8 2zm-.2 2A3.6 3.6 0 0 0 4 7.6v8.8C4 18.39 5.61 20 7.6 20h8.8a3.6 3.6 0 0 0 3.6-3.6V7.6C20 5.61 18.39 4 16.4 4H7.6zm9.65 1.5a1.25 1.25 0 0 1 1.25 1.25A1.25 1.25 0 0 1 17.25 8 1.25 1.25 0 0 1 16 6.75a1.25 1.25 0 0 1 1.25-1.25zM12 7a5 5 0 0 1 5 5 5 5 0 0 1-5 5 5 5 0 0 1-5-5 5 5 0 0 1 5-5zm0 2a3 3 0 0 0-3 3 3 3 0 0 0 3 3 3 3 0 0 0 3-3 3 3 0 0 0-3-3z" />
-    </svg>
-  `;
-
-  const FacebookIcon = () => html`
-    <svg viewBox="0 0 24 24">
-      <path d="M22 12c0-5.52-4.48-10-10-10S2 6.48 2 12c0 4.84 3.44 8.87 8 9.8V15H8v-3h2V9.5C10 7.57 11.57 6 13.5 6H16v3h-2c-.55 0-1 .45-1 1v2h3v3h-3v6.95c5.05-.5 9-4.76 9-9.95z" />
-    </svg>
-  `;
-
-  const TikTokIcon = () => html`
-    <svg viewBox="0 0 24 24">
-      <path d="M19.59 6.69a4.83 4.83 0 0 1-3.77-4.25V2h-3.45v13.67a2.89 2.89 0 0 1-5.2 1.74 2.89 2.89 0 0 1 2.31-4.64 2.93 2.93 0 0 1 .88.13V9.4a6.84 6.84 0 0 0-1-.05A6.33 6.33 0 0 0 5 20.1a6.34 6.34 0 0 0 10.86-4.43v-7a8.16 8.16 0 0 0 4.77 1.52v-3.4a4.85 4.85 0 0 1-1-.1z" />
-    </svg>
-  `;
-
   const SearchGlyph = () => html`
     <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
       <circle cx="11" cy="11" r="8"></circle>
       <line x1="21" y1="21" x2="16.65" y2="16.65"></line>
     </svg>
   `;
-
-  const CORE_SITES_DATA = [
-    { name: 'youtube.com', label: 'YouTube', icon: YouTubeIcon, color: 'yt', category: 'social' },
-    { name: 'instagram.com', label: 'Instagram', icon: InstagramIcon, color: 'ig', category: 'social' },
-    { name: 'facebook.com', label: 'Facebook', icon: FacebookIcon, color: 'fb', category: 'social' },
-    { name: 'tiktok.com', label: 'TikTok', icon: TikTokIcon, color: 'tt', category: 'social' },
-    { name: 'dailymotion.com', label: 'Dailymotion', badge: 'd', color: 'blue', category: 'social' },
-    { name: 'vimeo.com', label: 'Vimeo', badge: 'v', color: 'sky', category: 'social' },
-    { name: 'vk.com', label: 'VK', badge: 'VK', color: 'vk', category: 'social' },
-    { name: 'reddit.com', label: 'Reddit', badge: 'r/', color: 'orange', category: 'social' },
-    { name: 'pinterest.com', label: 'Pinterest', badge: 'P', color: 'red', category: 'social' },
-    { name: 'Threads', label: 'Threads', badge: '@', color: 'dark', category: 'social' },
-    { name: 'x.com', label: 'Twitter', badge: 'X', color: 'dark', category: 'social' },
-    { name: 'twitch.tv', label: 'Twitch', badge: 'TW', color: 'purple', category: 'social' },
-    { name: 'soundcloud.com', label: 'SoundCloud', badge: 'SC', color: 'orange', category: 'social' },
-    { name: 'MP4 Converter', label: 'MP4 Converter', badge: 'MP4', color: 'slate', category: 'converter' },
-    { name: 'MP4 to MP3', label: 'MP4 to MP3', badge: 'MP3', color: 'slate', category: 'converter' },
-    { name: 'MOV to MP4', label: 'MOV to MP4', badge: 'MOV', color: 'slate', category: 'converter' },
-    { name: 'MP4 to GIF', label: 'MP4 to GIF', badge: 'GIF', color: 'slate', category: 'converter' },
-    { name: 'MKV to MP4', label: 'MKV to MP4', badge: 'MKV', color: 'slate', category: 'converter' },
-    { name: 'WEBM to MP4', label: 'WEBM to MP4', badge: 'WEB', color: 'slate', category: 'converter' },
-    { name: 'YouTube Transcript', label: 'YouTube Transcript', badge: 'TXT', color: 'slate', category: 'converter' },
-    { name: 'YouTube Subtitles', label: 'YouTube Subtitles', badge: 'CC', color: 'slate', category: 'converter' }
-  ];
-
-  const BADGE_COLOR_PALETTE = ['blue', 'sky', 'vk', 'dark', 'orange', 'red', 'slate', 'green', 'purple'];
 
   const FILE_EXT_TLDS = new Set([
     'js', 'ts', 'py', 'rb', 'go', 'rs', 'cpp', 'cs', 'java', 'php', 'html', 'css', 'json', 'xml',
@@ -118,23 +68,6 @@
     'jpg', 'jpeg', 'png', 'gif', 'webp', 'svg', 'bmp', 'psd',
     'zip', 'rar', '7z', 'tar', 'gz', 'iso', 'exe', 'dmg', 'apk', 'msi', 'deb'
   ]);
-
-  function createExtractorEntry(rawName) {
-    const clean = rawName.replace(/[^a-zA-Z0-9]/g, '');
-    const shortCode = clean.slice(0, 3).toUpperCase() || 'WEB';
-    let hash = 0;
-    for (let i = 0; i < rawName.length; i++) {
-      hash = rawName.charCodeAt(i) + ((hash << 5) - hash);
-    }
-    const color = BADGE_COLOR_PALETTE[Math.abs(hash) % BADGE_COLOR_PALETTE.length];
-    return {
-      name: rawName.includes('.') ? rawName : `${rawName.toLowerCase()}.com`,
-      label: rawName,
-      badge: shortCode,
-      color,
-      category: 'extractor'
-    };
-  }
 
   function normalizeClientUrl(rawInput) {
     if (!rawInput) return '';
@@ -193,11 +126,6 @@
     const [canRetry, setCanRetry] = useState(false);
     const [mediaData, setMediaData] = useState(null);
     const [inspectedUrl, setInspectedUrl] = useState('');
-    const [sitesCatalog, setSitesCatalog] = useState(() =>
-      [...CORE_SITES_DATA].sort((a, b) =>
-        a.name.localeCompare(b.name, undefined, { numeric: true, sensitivity: 'base' })
-      )
-    );
 
     const abortControllerRef = useRef(null);
 
@@ -210,22 +138,6 @@
         setCanRetry(false);
         window.history.replaceState({}, '', '/');
       }
-
-      fetch('/api/extractors')
-        .then(r => r.json())
-        .then(data => {
-          if (Array.isArray(data.extractors)) {
-            const seen = new Set(CORE_SITES_DATA.map(s => s.label.toLowerCase()));
-            const extra = data.extractors
-              .filter(name => !seen.has(name.toLowerCase()))
-              .map(createExtractorEntry);
-            const mergedSorted = [...CORE_SITES_DATA, ...extra].sort((a, b) =>
-              a.name.localeCompare(b.name, undefined, { numeric: true, sensitivity: 'base' })
-            );
-            setSitesCatalog(mergedSorted);
-          }
-        })
-        .catch(() => {});
 
       return () => {
         abortControllerRef.current?.abort();
@@ -329,7 +241,6 @@
       canRetry,
       mediaData,
       inspectedUrl,
-      sitesCatalog,
       inspectUrl,
       clearInspectorState,
       resetInspector
@@ -580,75 +491,6 @@
     `;
   }
 
-  function SitesView({ sitesCatalog, onSelectSite, onBackHome }) {
-    const [selectedCategory, setSelectedCategory] = useState('all');
-
-    const filteredSites = useMemo(() => {
-      return sitesCatalog
-        .filter(item => selectedCategory === 'all' || item.category === selectedCategory)
-        .sort((a, b) =>
-          a.name.localeCompare(b.name, undefined, { numeric: true, sensitivity: 'base' })
-        );
-    }, [sitesCatalog, selectedCategory]);
-
-    return html`
-      <div>
-        <div className="category-filter-bar">
-          <button
-            type="button"
-            className="cat-filter-pill"
-            onClick=${onBackHome}
-          >
-            Back to Downloader
-          </button>
-          ${[
-            { id: 'all', label: 'All Resources' },
-            { id: 'social', label: 'Social & Video' },
-            { id: 'converter', label: 'Format Converters' },
-            { id: 'extractor', label: 'All Extractors' }
-          ].map(cat => html`
-            <button
-              key=${cat.id}
-              type="button"
-              className=${`cat-filter-pill ${selectedCategory === cat.id ? 'active' : ''}`}
-              onClick=${() => setSelectedCategory(cat.id)}
-            >
-              ${cat.label}
-            </button>
-          `)}
-        </div>
-
-        <div className="sites-section">
-          <div className="sites-section-header">
-            <span className="sites-section-title">Supported Sites & Converters (A-Z)</span>
-            <span className="sites-count-badge">${filteredSites.length} resources</span>
-          </div>
-
-          <div className="unified-sites-grid">
-            ${filteredSites.map(item => {
-              const IconComp = item.icon;
-              return html`
-                <a
-                  key=${item.name}
-                  className="site-grid-item"
-                  onClick=${e => {
-                    e.preventDefault();
-                    onSelectSite(item.label);
-                  }}
-                >
-                  <span className=${`site-icon-badge ${item.color}`}>
-                    ${IconComp ? html`<${IconComp} />` : item.badge}
-                  </span>
-                  <span className="site-label-text">${item.name}</span>
-                </a>
-              `;
-            })}
-          </div>
-        </div>
-      </div>
-    `;
-  }
-
   function App() {
     const { SiteFooter, StaticPageView, isStaticPage } = window.OpenFetchPages || {};
     const archiveMod = window.OpenFetchArchive || null;
@@ -656,18 +498,15 @@
 
     const getViewFromLocation = useCallback(() => {
       const pathKey = window.location.pathname.replace(/^\/+|\/+$/g, '').toLowerCase();
-      if (pathKey === 'sites') return 'sites';
       if (typeof isStaticPage === 'function' && isStaticPage(pathKey)) return pathKey;
 
       const hashKey = window.location.hash.replace(/^#/, '').toLowerCase();
-      if (hashKey === 'sites') return 'sites';
       if (typeof isStaticPage === 'function' && isStaticPage(hashKey)) return hashKey;
 
       return 'home';
     }, [isStaticPage]);
 
     const [activeView, setActiveView] = useState(getViewFromLocation);
-    const [selectedSite, setSelectedSite] = useState(null);
 
     const {
       urlInput,
@@ -678,7 +517,6 @@
       canRetry,
       mediaData,
       inspectedUrl,
-      sitesCatalog,
       inspectUrl,
       clearInspectorState,
       resetInspector
@@ -698,7 +536,6 @@
         inspectUrl(cleaned, forceRefresh);
       } else if (archive) {
         clearInspectorState();
-        setSelectedSite(null);
         archive.search(cleaned);
       } else {
         inspectUrl(cleaned, forceRefresh);
@@ -712,7 +549,7 @@
 
     useEffect(() => {
       const hashKey = window.location.hash.replace(/^#/, '').toLowerCase();
-      if (hashKey && (hashKey === 'sites' || (typeof isStaticPage === 'function' && isStaticPage(hashKey)))) {
+      if (hashKey && typeof isStaticPage === 'function' && isStaticPage(hashKey)) {
         window.history.replaceState(null, '', `/${hashKey}`);
       }
     }, [isStaticPage]);
@@ -789,15 +626,6 @@
       window.scrollTo({ top: 0, behavior: 'smooth' });
     };
 
-    const handleSelectSite = siteLabel => {
-      setSelectedSite(siteLabel);
-      archive?.reset();
-      switchView('home');
-      setTimeout(() => {
-        inputRef.current?.focus();
-      }, 100);
-    };
-
     const handlePasteFromClipboard = async () => {
       try {
         const text = await navigator.clipboard.readText();
@@ -851,20 +679,8 @@
       executeQuery(urlInput);
     };
 
-    const BrandHeader = ({ subtitle }) => html`
+    const BrandHeader = () => html`
       <div className="brand-header">
-        ${selectedSite && activeView === 'home' && html`
-          <div className="active-platform-pill visible">
-            <span>${selectedSite} Mode</span>
-            <button
-              type="button"
-              title="Reset to universal mode"
-              onClick=${() => setSelectedSite(null)}
-            >
-              ×
-            </button>
-          </div>
-        `}
         <div>
           <a
             href="/"
@@ -877,7 +693,6 @@
             <span className="brand-name" aria-label="OpenFetch"><span className="brand-o">O</span><span className="brand-p">p</span><span className="brand-e">e</span><span className="brand-n">n</span><span className="brand-fetch">Fetch</span></span>
           </a>
         </div>
-        ${subtitle && html`<h1 className="page-subtitle">${subtitle}</h1>`}
       </div>
     `;
 
@@ -887,7 +702,7 @@
 
           ${activeView === 'home' && html`
             <section className="view-panel active">
-              <${BrandHeader} subtitle=${selectedSite ? `Download from ${selectedSite}` : ''} />
+              <${BrandHeader} />
 
               <div className="search-box-wrap">
                 <form className="google-omnibox" onSubmit=${handleFormSubmit} autoComplete="off" noValidate>
@@ -899,7 +714,7 @@
                     value=${urlInput}
                     onPaste=${handleInputPaste}
                     onChange=${handleInputChange}
-                    placeholder=${selectedSite ? `Paste your ${selectedSite} link here` : 'Paste a video link or search books, papers, movies, music, software...'}
+                    placeholder="Paste a video link or search books, papers, movies, music, software..."
                     autoComplete="off"
                     autoCorrect="off"
                     autoCapitalize="off"
@@ -942,19 +757,6 @@
                     </button>
                   `}
                 </form>
-
-                <p className="supported-sites-notice">
-                  Compatible with YouTube, Instagram and${' '}
-                  <a
-                    href="/sites"
-                    onClick=${e => {
-                      e.preventDefault();
-                      switchView('sites');
-                    }}
-                  >
-                    170+ platforms
-                  </a>.
-                </p>
               </div>
 
               <div className="diagnostics-wrap">
@@ -1013,20 +815,9 @@
             </section>
           `}
 
-          ${activeView === 'sites' && html`
-            <section className="view-panel active">
-              <${BrandHeader} subtitle="Supported Sites & Format Converters" />
-              <${SitesView}
-                sitesCatalog=${sitesCatalog}
-                onSelectSite=${handleSelectSite}
-                onBackHome=${() => switchView('home')}
-              />
-            </section>
-          `}
-
           ${StaticPageView && isStaticPage && isStaticPage(activeView) && html`
             <section className="view-panel active">
-              <${BrandHeader} subtitle="" />
+              <${BrandHeader} />
               <${StaticPageView}
                 pageId=${activeView}
                 onBackHome=${() => switchView('home')}

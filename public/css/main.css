@@ -313,27 +313,6 @@ select:focus-visible {
   }
 }
 
-.supported-sites-notice {
-  text-align: center;
-  font-size: clamp(0.8rem, 2.2vw, 0.86rem);
-  color: var(--text-muted);
-  margin-top: 13px;
-  padding: 0 6px;
-}
-
-.supported-sites-notice a {
-  color: var(--text-primary);
-  text-decoration: underline;
-  text-underline-offset: 3px;
-  font-weight: 600;
-  cursor: pointer;
-  transition: color 0.15s ease;
-}
-
-.supported-sites-notice a:hover {
-  color: var(--accent-blue);
-}
-
 .diagnostics-wrap {
   width: 100%;
   max-width: 720px;
