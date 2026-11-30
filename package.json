@@ -1,7 +1,7 @@
 {
-  "name": "video-downloader",
+  "name": "openfetch",
   "version": "10.1.0",
-  "description": "Video Downloader - Fast Local Video and Audio Downloader",
+  "description": "OpenFetch - Fast Local Video and Audio Downloader",
   "main": "server.js",
   "scripts": {
     "start": "node server.js",

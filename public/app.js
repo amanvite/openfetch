@@ -143,7 +143,7 @@
       const params = new URLSearchParams(window.location.search);
       if (params.get('apology')) {
         setApologyText(
-          'We apologize, but Video Downloader is unable to extract a downloadable video from that link right now. Please try another video URL.'
+          'We apologize, but OpenFetch is unable to extract a downloadable video from that link right now. Please try another video URL.'
         );
         setCanRetry(false);
         window.history.replaceState({}, '', '/');
@@ -207,7 +207,7 @@
         if (!res.ok || data?.error || !hasStreams) {
           setApologyText(
             data?.error ||
-              'We apologize, but Video Downloader could not find any downloadable video streams on this link. Please verify that the URL points directly to a public video.'
+              'We apologize, but OpenFetch could not find any downloadable video streams on this link. Please verify that the URL points directly to a public video.'
           );
           setCanRetry(true);
           return false;
@@ -227,7 +227,7 @@
 
         if (!serverOnline) {
           setApologyText(
-            'Cannot reach the local Video Downloader server on localhost:3000. Make sure "npm start" is running in your terminal, then click Retry.'
+            'Cannot reach the local OpenFetch server on localhost:3000. Make sure "npm start" is running in your terminal, then click Retry.'
           );
         } else {
           setApologyText(
@@ -738,7 +738,7 @@
               switchView('home');
             }}
           >
-            <span className="brand-name">Video Downloader</span>
+            <span className="brand-name" aria-label="OpenFetch"><span className="brand-o">O</span><span className="brand-p">p</span><span className="brand-e">e</span><span className="brand-n">n</span><span className="brand-fetch">Fetch</span></span>
           </a>
         </div>
         ${subtitle && html`<h1 className="page-subtitle">${subtitle}</h1>`}
