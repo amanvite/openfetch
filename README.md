@@ -1,4 +1,4 @@
-# Video Downloader
+# OpenFetch
 
 **Video Downloader** is a high-speed, local-first web application for inspecting and downloading publicly accessible video and audio streams. Built with Node.js, Express, React 18, `yt-dlp`, and `ffmpeg`, it streams progressive H.264 MP4 video and MP3 audio directly into your browser's native download manager with parallel byte-range prefetching.
 
