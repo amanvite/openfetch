@@ -13,6 +13,8 @@ const {
   isBlockedIpAddress,
   isSafePublicUrl
 } = require('../src/utils/url');
+const { parseSearchQuery } = require('../src/utils/query-parser');
+const { rankSearchResults } = require('../src/utils/ranker');
 const { createRateLimiter } = require('../src/middleware/security');
 const { extractYouTubeVideoId } = require('../src/providers/youtube');
 const { isPreviewOrJunkUrl, buildStreamsByRes } = require('../src/providers/stream-utils');
@@ -36,7 +38,7 @@ test('format utilities handle resolution, sizes, duration, and filenames', () =>
   assert.equal(formatBytes(1000), null);
   assert.equal(formatDuration(125), '2:05');
   assert.equal(formatDuration(3661), '1:01:01');
-  assert.equal(sanitizeFilename('My: Video/Title?', '720p', 'mp4'), 'My Video Title _720p.mp4'.replace(' _', '_'));
+  assert.equal(sanitizeFilename('My: Video/Title?', '720p', 'mp4'), 'My Video Title_720p.mp4');
 });
 
 test('url utilities normalize and block internal IPs and hosts', async () => {
@@ -94,4 +96,37 @@ test('stream-utils and extractor service exports remain intact', () => {
   assert.equal(map[720].progressiveUrl, 'https://cdn.example.com/720.mp4');
   assert.equal(typeof extractor.inspectViaYtDlp, 'function');
   assert.equal(typeof extractor.convertViaCnvCx, 'function');
+});
+
+test('parseSearchQuery extracts intent, creator, year, and format cleanly', () => {
+  const book = parseSearchQuery('download atomic habits by james clear epub');
+  assert.equal(book.titleQuery, 'atomic habits');
+  assert.equal(book.creatorHint, 'james clear');
+  assert.equal(book.requestedFormat, 'epub');
+  assert.equal(book.detectedCat, 'ebook');
+
+  const orwell = parseSearchQuery('1984');
+  assert.equal(orwell.titleQuery, '1984');
+  assert.equal(orwell.yearHint, null);
+
+  const movie = parseSearchQuery('interstellar 2014 full movie');
+  assert.equal(movie.yearHint, 2014);
+  assert.equal(movie.detectedCat, 'video');
+});
+
+test('rankSearchResults puts exact and typo-tolerant matches above noisy hits', () => {
+  const parsed = parseSearchQuery('atmoic habits by james clear');
+  const items = [
+    { source: 'archive', id: '1', title: 'Random Habits Compilation Vol 2', creator: 'Unknown', popScore: 9000 },
+    {
+      source: 'openlibrary',
+      id: '2',
+      title: 'Atomic Habits: Tiny Changes, Remarkable Results',
+      creator: 'James Clear',
+      popScore: 500,
+      directLinks: [{ label: 'EPUB', url: 'https://example.com/a.epub' }]
+    }
+  ];
+  const ranked = rankSearchResults(items, parsed, 'ebook', 'relevance');
+  assert.equal(ranked[0].id, '2');
 });

@@ -25,17 +25,17 @@
             textAlign: 'center',
             background: '#ffffff'
           }}>
-            <h1 style=${{ fontSize: '1.35rem', fontWeight: 700, color: '#090d16', marginBottom: '8px' }}>
+            <h1 style=${{ fontSize: '1.35rem', fontWeight: 700, color: '#202124', marginBottom: '8px' }}>
               Something went wrong
             </h1>
-            <p style=${{ color: '#64748b', fontSize: '0.92rem', marginBottom: '18px' }}>
+            <p style=${{ color: '#5f6368', fontSize: '0.92rem', marginBottom: '18px' }}>
               OpenFetch ran into an unexpected interface error.
             </p>
             <button
               type="button"
               onClick=${() => window.location.reload()}
               style=${{
-                background: '#090d16',
+                background: '#1a73e8',
                 color: '#ffffff',
                 border: 'none',
                 borderRadius: '9999px',
@@ -121,7 +121,7 @@
   function useMediaInspector() {
     const [urlInput, setUrlInput] = useState('');
     const [isLoading, setIsLoading] = useState(false);
-    const [loadingStage, setLoadingStage] = useState('');
+    const [activeInspectUrl, setActiveInspectUrl] = useState('');
     const [apologyText, setApologyText] = useState('');
     const [canRetry, setCanRetry] = useState(false);
     const [mediaData, setMediaData] = useState(null);
@@ -153,18 +153,10 @@
       abortControllerRef.current = controller;
 
       setIsLoading(true);
-      setLoadingStage('Connecting to media source and checking available streams...');
+      setActiveInspectUrl(rawUrl);
       setApologyText('');
       setCanRetry(false);
       setMediaData(null);
-
-      const stageTimer1 = setTimeout(() => {
-        setLoadingStage('Scanning video qualities and verifying MP4 stream tracks...');
-      }, 2600);
-
-      const stageTimer2 = setTimeout(() => {
-        setLoadingStage('Resolving embedded player metadata and stream links...');
-      }, 7500);
 
       try {
         const res = await postJsonWithRetry(
@@ -211,20 +203,19 @@
         setCanRetry(true);
         return false;
       } finally {
-        clearTimeout(stageTimer1);
-        clearTimeout(stageTimer2);
         setIsLoading(false);
-        setLoadingStage('');
+        setActiveInspectUrl('');
       }
     }, []);
 
     const clearInspectorState = useCallback(() => {
       abortControllerRef.current?.abort();
       setMediaData(null);
+      setInspectedUrl('');
+      setActiveInspectUrl('');
       setApologyText('');
       setCanRetry(false);
       setIsLoading(false);
-      setLoadingStage('');
     }, []);
 
     const resetInspector = useCallback(() => {
@@ -236,7 +227,7 @@
       urlInput,
       setUrlInput,
       isLoading,
-      loadingStage,
+      activeInspectUrl,
       apologyText,
       canRetry,
       mediaData,
@@ -278,7 +269,7 @@
     return `/api/download?${params.toString()}`;
   }
 
-  function InspectorCard({ mediaData, sourceUrl, onRefreshInspect }) {
+  function InspectorCard({ mediaData, sourceUrl, onRefreshInspect, onClose }) {
     const videoFormats = Array.isArray(mediaData?.videoFormats)
       ? mediaData.videoFormats
       : (mediaData?.resolutions || []).map(r => ({
@@ -413,14 +404,26 @@
             </button>
           </div>
 
-          <button
-            type="button"
-            className="refresh-streams-btn"
-            onClick=${onRefreshInspect}
-            title="Re-fetch fresh stream links"
-          >
-            Refresh Links
-          </button>
+          <div style=${{ display: 'inline-flex', gap: '6px' }}>
+            <button
+              type="button"
+              className="refresh-streams-btn"
+              onClick=${onRefreshInspect}
+              title="Re-fetch fresh stream links"
+            >
+              Refresh Links
+            </button>
+            ${onClose && html`
+              <button
+                type="button"
+                className="refresh-streams-btn"
+                onClick=${onClose}
+                title="Close download card"
+              >
+                Close
+              </button>
+            `}
+          </div>
         </div>
 
         ${showVideoSection && html`
@@ -512,7 +515,7 @@
       urlInput,
       setUrlInput,
       isLoading,
-      loadingStage,
+      activeInspectUrl,
       apologyText,
       canRetry,
       mediaData,
@@ -541,6 +544,12 @@
         inspectUrl(cleaned, forceRefresh);
       }
     }, [archive, inspectUrl, clearInspectorState]);
+
+    const handleInspectFromSearch = useCallback(targetUrl => {
+      if (!targetUrl) return;
+      window.scrollTo({ top: 0, behavior: 'smooth' });
+      inspectUrl(targetUrl, false);
+    }, [inspectUrl]);
 
     const resetAll = useCallback(() => {
       resetInspector();
@@ -696,6 +705,8 @@
       </div>
     `;
 
+    const retryTarget = inspectedUrl || (isLikelyUrl(urlInput) ? urlInput : '');
+
     return html`
       <div style=${{ display: 'flex', flexDirection: 'column', minHeight: '100vh' }}>
         <main className=${`app-container ${isHomeCentered ? 'home-centered' : ''}`}>
@@ -750,37 +761,38 @@
                     <button
                       type="submit"
                       className="of-archive-inline-submit"
-                      title="Search public archives"
-                      aria-label="Search public archives"
+                      title="Search across web sources"
+                      aria-label="Search across web sources"
                     >
                       <${SearchGlyph} />
                     </button>
                   `}
                 </form>
+
+                ${archiveMod && archive && html`
+                  <${archiveMod.ArchiveCategoryBar}
+                    activeCat=${archive.activeCat}
+                    onSelect=${archive.selectCategory}
+                  />
+                `}
               </div>
 
-              <div className="diagnostics-wrap">
-                <div className=${`progress-track ${isLoading ? 'active' : ''}`}>
-                  <div className="progress-fill"></div>
-                </div>
-                ${isLoading && loadingStage && html`
-                  <div className="stage-status-pill">${loadingStage}</div>
-                `}
-                ${apologyText && html`
-                  <div className=${`apology-banner ${canRetry && urlInput.trim() ? '' : 'centered'}`}>
+              ${apologyText && html`
+                <div className="diagnostics-wrap">
+                  <div className=${`apology-banner ${canRetry && retryTarget ? '' : 'centered'}`}>
                     <span>${apologyText}</span>
-                    ${canRetry && urlInput.trim() && html`
+                    ${canRetry && retryTarget && html`
                       <button
                         type="button"
                         className="retry-inline-btn"
-                        onClick=${() => inspectUrl(urlInput, true)}
+                        onClick=${() => inspectUrl(retryTarget, true)}
                       >
                         Retry
                       </button>
                     `}
                   </div>
-                `}
-              </div>
+                </div>
+              `}
 
               ${isLoading && !mediaData && html`<${InspectorSkeleton} />`}
 
@@ -789,6 +801,7 @@
                   mediaData=${mediaData}
                   sourceUrl=${inspectedUrl}
                   onRefreshInspect=${() => inspectUrl(inspectedUrl, true)}
+                  onClose=${archive?.isActive ? clearInspectorState : null}
                 />
               `}
 
@@ -799,6 +812,8 @@
                     setUrlInput(suggested);
                     executeQuery(suggested);
                   }}
+                  onInspectMediaUrl=${handleInspectFromSearch}
+                  activeInspectUrl=${activeInspectUrl}
                 />
               `}
 
