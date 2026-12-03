@@ -121,7 +121,6 @@
   function useMediaInspector() {
     const [urlInput, setUrlInput] = useState('');
     const [isLoading, setIsLoading] = useState(false);
-    const [activeInspectUrl, setActiveInspectUrl] = useState('');
     const [apologyText, setApologyText] = useState('');
     const [canRetry, setCanRetry] = useState(false);
     const [mediaData, setMediaData] = useState(null);
@@ -153,7 +152,6 @@
       abortControllerRef.current = controller;
 
       setIsLoading(true);
-      setActiveInspectUrl(rawUrl);
       setApologyText('');
       setCanRetry(false);
       setMediaData(null);
@@ -204,7 +202,6 @@
         return false;
       } finally {
         setIsLoading(false);
-        setActiveInspectUrl('');
       }
     }, []);
 
@@ -212,7 +209,6 @@
       abortControllerRef.current?.abort();
       setMediaData(null);
       setInspectedUrl('');
-      setActiveInspectUrl('');
       setApologyText('');
       setCanRetry(false);
       setIsLoading(false);
@@ -227,7 +223,6 @@
       urlInput,
       setUrlInput,
       isLoading,
-      activeInspectUrl,
       apologyText,
       canRetry,
       mediaData,
@@ -269,7 +264,7 @@
     return `/api/download?${params.toString()}`;
   }
 
-  function InspectorCard({ mediaData, sourceUrl, onRefreshInspect, onClose }) {
+  function InspectorCard({ mediaData, sourceUrl, onRefreshInspect }) {
     const videoFormats = Array.isArray(mediaData?.videoFormats)
       ? mediaData.videoFormats
       : (mediaData?.resolutions || []).map(r => ({
@@ -404,26 +399,14 @@
             </button>
           </div>
 
-          <div style=${{ display: 'inline-flex', gap: '6px' }}>
-            <button
-              type="button"
-              className="refresh-streams-btn"
-              onClick=${onRefreshInspect}
-              title="Re-fetch fresh stream links"
-            >
-              Refresh Links
-            </button>
-            ${onClose && html`
-              <button
-                type="button"
-                className="refresh-streams-btn"
-                onClick=${onClose}
-                title="Close download card"
-              >
-                Close
-              </button>
-            `}
-          </div>
+          <button
+            type="button"
+            className="refresh-streams-btn"
+            onClick=${onRefreshInspect}
+            title="Re-fetch fresh stream links"
+          >
+            Refresh Links
+          </button>
         </div>
 
         ${showVideoSection && html`
@@ -515,7 +498,6 @@
       urlInput,
       setUrlInput,
       isLoading,
-      activeInspectUrl,
       apologyText,
       canRetry,
       mediaData,
@@ -544,12 +526,6 @@
         inspectUrl(cleaned, forceRefresh);
       }
     }, [archive, inspectUrl, clearInspectorState]);
-
-    const handleInspectFromSearch = useCallback(targetUrl => {
-      if (!targetUrl) return;
-      window.scrollTo({ top: 0, behavior: 'smooth' });
-      inspectUrl(targetUrl, false);
-    }, [inspectUrl]);
 
     const resetAll = useCallback(() => {
       resetInspector();
@@ -761,8 +737,8 @@
                     <button
                       type="submit"
                       className="of-archive-inline-submit"
-                      title="Search across web sources"
-                      aria-label="Search across web sources"
+                      title="Search public repositories"
+                      aria-label="Search public repositories"
                     >
                       <${SearchGlyph} />
                     </button>
@@ -801,7 +777,6 @@
                   mediaData=${mediaData}
                   sourceUrl=${inspectedUrl}
                   onRefreshInspect=${() => inspectUrl(inspectedUrl, true)}
-                  onClose=${archive?.isActive ? clearInspectorState : null}
                 />
               `}
 
@@ -812,19 +787,6 @@
                     setUrlInput(suggested);
                     executeQuery(suggested);
                   }}
-                  onInspectMediaUrl=${handleInspectFromSearch}
-                  activeInspectUrl=${activeInspectUrl}
-                />
-              `}
-
-              ${archiveMod && archive && !mediaData && !isLoading && !archive.isActive && html`
-                <${archiveMod.ArchiveRecentSearches}
-                  history=${archive.history}
-                  onSelect=${q => {
-                    setUrlInput(q);
-                    executeQuery(q);
-                  }}
-                  onClear=${archive.clearHistory}
                 />
               `}
             </section>

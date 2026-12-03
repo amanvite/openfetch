@@ -2,9 +2,6 @@
   const { useState, useEffect, useRef, useCallback } = window.React;
   const html = window.htm.bind(window.React.createElement);
 
-  const STORAGE_HISTORY = 'openfetch_archive_history_v1';
-  const MAX_HISTORY = 6;
-
   const SORT_LABELS = {
     relevance: 'Relevance',
     popular: 'Most popular',
@@ -24,10 +21,6 @@
   const CAT_ORDER = ['all', 'ebook', 'papers', 'video', 'audio', 'software', 'picture'];
 
   const SOURCE_META = {
-    youtube: { cls: 'youtube', label: 'YouTube' },
-    soundcloud: { cls: 'soundcloud', label: 'SoundCloud' },
-    dailymotion: { cls: 'dailymotion', label: 'Dailymotion' },
-    peertube: { cls: 'peertube', label: 'PeerTube' },
     archive: { cls: '', label: 'Internet Archive' },
     librivox: { cls: 'librivox', label: 'LibriVox' },
     openlibrary: { cls: 'openlibrary', label: 'Open Library' },
@@ -55,27 +48,6 @@
     const i = Math.min(Math.floor(Math.log(n) / Math.log(1024)), units.length - 1);
     const val = n / Math.pow(1024, i);
     return `${val >= 10 || i === 0 ? Math.round(val) : val.toFixed(1)} ${units[i]}`;
-  }
-
-  function loadHistory() {
-    try {
-      const arr = JSON.parse(localStorage.getItem(STORAGE_HISTORY) || '[]');
-      return Array.isArray(arr) ? arr : [];
-    } catch {
-      return [];
-    }
-  }
-
-  function persistHistory(query, catId) {
-    try {
-      const list = loadHistory().filter(item => item.q.toLowerCase() !== query.toLowerCase());
-      list.unshift({ q: query, cat: catId });
-      const next = list.slice(0, MAX_HISTORY);
-      localStorage.setItem(STORAGE_HISTORY, JSON.stringify(next));
-      return next;
-    } catch {
-      return loadHistory();
-    }
   }
 
   function syncUrlParams(rawQuery, activeCat, sort) {
@@ -131,7 +103,7 @@
     `;
   }
 
-  function ArchiveCard({ item, activeCat, searchQuery, onInspectMediaUrl, activeInspectUrl }) {
+  function ArchiveCard({ item, activeCat, searchQuery }) {
     const [thumbFailed, setThumbFailed] = useState(false);
     const [drawerOpen, setDrawerOpen] = useState(false);
     const [drawerStatus, setDrawerStatus] = useState('idle');
@@ -144,8 +116,6 @@
     const srcInfo = SOURCE_META[item.source] || { cls: '', label: 'Archive' };
     const isReleaseSource = item.source === 'github' || item.source === 'gitlab';
     const isApkSource = item.source === 'fdroid';
-    const isInspectable = item.downloadMode === 'inspect' && typeof onInspectMediaUrl === 'function';
-    const isCurrentlyInspecting = isInspectable && activeInspectUrl === item.pageUrl;
 
     const handleToggleDrawer = async () => {
       if (drawerStatus === 'loaded') {
@@ -220,7 +190,7 @@
           <div className="of-archive-card-main">
             ${item.thumb && !thumbFailed && html`
               <img
-                className=${`of-archive-thumb ${isInspectable ? 'wide' : ''}`}
+                className="of-archive-thumb"
                 src=${item.thumb}
                 alt=""
                 loading="lazy"
@@ -245,17 +215,7 @@
           </div>
 
           <div className="of-archive-actions">
-            ${isInspectable
-              ? html`
-                  <button
-                    type="button"
-                    className=${`of-archive-btn direct ${isCurrentlyInspecting ? 'loading' : ''}`}
-                    onClick=${() => onInspectMediaUrl(item.pageUrl)}
-                  >
-                    ${isCurrentlyInspecting ? 'Loading...' : 'Get MP4 / MP3'}
-                  </button>
-                `
-              : item.directLinks && item.directLinks.length > 0
+            ${item.directLinks && item.directLinks.length > 0
               ? item.directLinks.map(lnk => html`
                   <a
                     key=${lnk.url}
@@ -291,7 +251,7 @@
           </div>
         </div>
 
-        ${!isInspectable && !item.directLinks && drawerOpen && html`
+        ${!item.directLinks && drawerOpen && html`
           <div className="of-archive-drawer">
             ${drawerStatus === 'loading' && html`
               <div className="of-archive-empty">
@@ -405,7 +365,6 @@
     const [isLoadingMore, setIsLoadingMore] = useState(false);
     const [errorText, setErrorText] = useState('');
     const [notice, setNotice] = useState(null);
-    const [history, setHistory] = useState(loadHistory);
 
     const abortRef = useRef(null);
     const searchIdRef = useRef(0);
@@ -451,24 +410,33 @@
         }
 
         const resolvedCat = CATEGORIES[data.activeCat] ? data.activeCat : 'all';
-        setRawQuery(data.query || query);
-        setSearchQuery(data.cleanQuery || query);
+        const effectiveQuery = data.query || query;
+        setRawQuery(effectiveQuery);
+        setSearchQuery(data.cleanQuery || effectiveQuery);
         setActiveCat(resolvedCat);
         metaRef.current = {
-          rawQuery: data.query || query,
-          searchQuery: data.cleanQuery || query,
+          rawQuery: effectiveQuery,
+          searchQuery: data.cleanQuery || effectiveQuery,
           activeCat: resolvedCat,
           sort: sortKey,
           page: pageNum
         };
 
         if (!append) {
-          if (data.suggestion) {
-            setNotice({ prefix: 'Did you mean: ', actionLabel: data.suggestion, query: data.suggestion });
+          if (data.autoCorrectedFrom) {
+            setNotice({
+              prefix: `No exact matches for "${data.autoCorrectedFrom}". Showing results for: `,
+              strongLabel: effectiveQuery
+            });
+          } else if (data.suggestion) {
+            setNotice({
+              prefix: 'Did you mean: ',
+              actionLabel: data.suggestion,
+              query: data.suggestion
+            });
           }
           setItems(Array.isArray(data.items) ? data.items : []);
-          syncUrlParams(data.query || query, resolvedCat, sortKey);
-          setHistory(persistHistory(data.query || query, resolvedCat));
+          syncUrlParams(effectiveQuery, resolvedCat, sortKey);
         } else {
           setItems(prev => {
             const seen = new Set(prev.map(i => `${i.source}:${i.id}`));
@@ -583,13 +551,6 @@
       syncUrlParams('', 'all', metaRef.current.sort);
     }, []);
 
-    const clearHistory = useCallback(() => {
-      try {
-        localStorage.removeItem(STORAGE_HISTORY);
-      } catch {}
-      setHistory([]);
-    }, []);
-
     return {
       isActive: Boolean(rawQuery) || isSearching,
       rawQuery,
@@ -604,18 +565,16 @@
       isLoadingMore,
       errorText,
       notice,
-      history,
       search,
       selectCategory,
       changeCategory: selectCategory,
       changeSort,
       loadMore,
-      reset,
-      clearHistory
+      reset
     };
   }
 
-  function ArchiveResultsView({ archive, onRunSuggestion, onInspectMediaUrl, activeInspectUrl }) {
+  function ArchiveResultsView({ archive, onRunSuggestion }) {
     const [sortOpen, setSortOpen] = useState(false);
     const sortDropdownRef = useRef(null);
 
@@ -654,6 +613,7 @@
         ${archive.notice && html`
           <div className="of-archive-notice" aria-live="polite">
             <span>${archive.notice.prefix}</span>
+            ${archive.notice.strongLabel && html`<strong>${archive.notice.strongLabel}</strong>`}
             ${archive.notice.actionLabel && html`
               <button
                 type="button"
@@ -745,7 +705,7 @@
           <div className="of-archive-list">
             ${archive.isSearching && html`
               <div className="of-archive-empty">
-                <span className="of-archive-spinner"></span> Searching across global sources...
+                <span className="of-archive-spinner"></span> Searching across public repositories...
               </div>
             `}
 
@@ -755,7 +715,7 @@
 
             ${!archive.isSearching && !archive.errorText && visibleItems.length === 0 && html`
               <div className="of-archive-empty">
-                No downloadable matches found for this query. Try a shorter title, check spelling, or switch categories above.
+                No open direct files found for this query. Try a shorter title, check spelling, or switch categories above.
               </div>
             `}
 
@@ -764,9 +724,7 @@
                 key=${`${item.source}:${item.id}`}
                 item=${item}
                 activeCat=${archive.activeCat}
-                searchQuery=${archive.searchQuery}
-                onInspectMediaUrl=${onInspectMediaUrl}
-                activeInspectUrl=${activeInspectUrl}
+                searchQuery=${archive.rawQuery}
               />
             `)}
           </div>
@@ -788,43 +746,11 @@
     `;
   }
 
-  function ArchiveRecentSearches({ history, onSelect, onClear }) {
-    if (!Array.isArray(history) || history.length === 0) return null;
-
-    return html`
-      <section className="of-archive-recent" aria-label="Recent searches">
-        <div className="of-archive-recent-header">
-          <span>Recent searches</span>
-          <button type="button" className="of-archive-text-btn" onClick=${onClear}>
-            Clear
-          </button>
-        </div>
-        <div className="of-archive-recent-chips">
-          ${history.map(item => {
-            const cat = CATEGORIES[item.cat] || CATEGORIES.all;
-            return html`
-              <button
-                key=${item.q}
-                type="button"
-                className="of-archive-recent-chip"
-                onClick=${() => onSelect(item.q)}
-              >
-                <span>${item.q}</span>
-                <small>${cat.name}</small>
-              </button>
-            `;
-          })}
-        </div>
-      </section>
-    `;
-  }
-
   window.OpenFetchArchive = {
     CATEGORIES,
     SORT_LABELS,
     useArchiveSearch,
     ArchiveCategoryBar,
-    ArchiveResultsView,
-    ArchiveRecentSearches
+    ArchiveResultsView
   };
 })();

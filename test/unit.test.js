@@ -98,12 +98,16 @@ test('stream-utils and extractor service exports remain intact', () => {
   assert.equal(typeof extractor.convertViaCnvCx, 'function');
 });
 
-test('parseSearchQuery extracts intent, creator, year, and format cleanly', () => {
+test('parseSearchQuery extracts intent, creator, year, quotes, and format cleanly', () => {
   const book = parseSearchQuery('download atomic habits by james clear epub');
   assert.equal(book.titleQuery, 'atomic habits');
   assert.equal(book.creatorHint, 'james clear');
   assert.equal(book.requestedFormat, 'epub');
   assert.equal(book.detectedCat, 'ebook');
+
+  const quoted = parseSearchQuery('"Clean Code" pdf');
+  assert.equal(quoted.exactPhrase, 'Clean Code');
+  assert.equal(quoted.requestedFormat, 'pdf');
 
   const orwell = parseSearchQuery('1984');
   assert.equal(orwell.titleQuery, '1984');
@@ -114,14 +118,20 @@ test('parseSearchQuery extracts intent, creator, year, and format cleanly', () =
   assert.equal(movie.detectedCat, 'video');
 });
 
-test('rankSearchResults puts exact and typo-tolerant matches above noisy hits', () => {
-  const parsed = parseSearchQuery('atmoic habits by james clear');
+test('rankSearchResults ranks primary titles first and demotes study guides', () => {
+  const parsed = parseSearchQuery('atomic habits by james clear');
   const items = [
-    { source: 'archive', id: '1', title: 'Random Habits Compilation Vol 2', creator: 'Unknown', popScore: 9000 },
+    {
+      source: 'archive',
+      id: '1',
+      title: 'Summary of Atomic Habits: Study Guide and Workbook',
+      creator: 'Quick Reads',
+      popScore: 25000
+    },
     {
       source: 'openlibrary',
       id: '2',
-      title: 'Atomic Habits: Tiny Changes, Remarkable Results',
+      title: 'Atomic Habits: An Easy & Proven Way to Build Good Habits',
       creator: 'James Clear',
       popScore: 500,
       directLinks: [{ label: 'EPUB', url: 'https://example.com/a.epub' }]

@@ -1,27 +1,27 @@
+// Fast server-side meta-search across open direct-download repositories with zero subprocess overhead.
+
 const { BROWSER_UA } = require('../config');
 const { LruCache } = require('../utils/cache');
 const { formatDuration, decodeHtmlEntities } = require('../utils/format');
 const { normalizeText, parseSearchQuery } = require('../utils/query-parser');
 const { rankSearchResults } = require('../utils/ranker');
-const { runYtDlp } = require('./binaries.service');
 
-const searchCache = new LruCache(200, 5 * 60 * 1000);
-const filesCache = new LruCache(300, 15 * 60 * 1000);
+const searchCache = new LruCache(250, 5 * 60 * 1000);
+const filesCache = new LruCache(350, 15 * 60 * 1000);
 
-const WIKI_TIMEOUT_MS = 2200;
-const SOURCE_TIMEOUT_MS = 4800;
-const YTDLP_SEARCH_TIMEOUT_MS = 7500;
-const IA_FIRST_PAGE_ROWS = 24;
+const WIKI_TIMEOUT_MS = 2000;
+const SOURCE_TIMEOUT_MS = 4500;
+const IA_FIRST_PAGE_ROWS = 26;
 const IA_NEXT_PAGE_ROWS = 15;
 
 const CATEGORIES = {
   all: { id: 'all', name: 'All', iaType: '', zenodoType: '', exts: [] },
-  ebook: { id: 'ebook', name: 'Books', iaType: 'texts', zenodoType: 'publication', exts: ['pdf', 'epub', 'mobi', 'cbz', 'cbr', 'djvu'] },
+  ebook: { id: 'ebook', name: 'Books', iaType: 'texts', zenodoType: 'publication', exts: ['epub', 'pdf', 'mobi', 'cbz', 'cbr', 'djvu'] },
   papers: { id: 'papers', name: 'Papers', iaType: 'texts', zenodoType: 'publication', exts: ['pdf'] },
   video: { id: 'video', name: 'Video', iaType: 'movies', zenodoType: 'video', exts: ['mp4', 'mkv', 'avi', 'mov', 'webm', 'ogv'] },
   audio: { id: 'audio', name: 'Music', iaType: 'audio', zenodoType: '', exts: ['mp3', 'flac', 'wav', 'm4a', 'ogg'] },
-  software: { id: 'software', name: 'Software', iaType: 'software', zenodoType: 'software', exts: ['zip', '7z', 'rar', 'iso', 'exe', 'dmg', 'apk'] },
-  picture: { id: 'picture', name: 'Images', iaType: 'image', zenodoType: 'image', exts: ['jpg', 'png', 'webp', 'svg', 'gif'] }
+  software: { id: 'software', name: 'Software', iaType: 'software', zenodoType: 'software', exts: ['apk', 'zip', '7z', 'rar', 'iso', 'exe', 'dmg'] },
+  picture: { id: 'picture', name: 'Images', iaType: 'image', zenodoType: 'image', exts: ['png', 'jpg', 'jpeg', 'webp', 'svg', 'gif'] }
 };
 
 const IA_TO_CAT = {
@@ -121,119 +121,7 @@ async function queryWikipedia(query) {
   }
 }
 
-async function fetchYtDlpSearch(prefix, sourceKey, query, limit = 8) {
-  try {
-    const raw = await runYtDlp(
-      [
-        '--flat-playlist',
-        '--dump-single-json',
-        '--no-warnings',
-        '--no-check-certificates',
-        '--skip-download',
-        `${prefix}${limit}:${query}`
-      ],
-      YTDLP_SEARCH_TIMEOUT_MS
-    );
-    const data = JSON.parse(raw);
-    const entries = Array.isArray(data?.entries) ? data.entries : [];
-
-    return entries
-      .map(entry => {
-        const rawUrl = entry.webpage_url || entry.url || '';
-        let pageUrl = '';
-        if (/^https?:\/\//i.test(rawUrl)) {
-          pageUrl = rawUrl;
-        } else if (sourceKey === 'youtube' && entry.id) {
-          pageUrl = `https://www.youtube.com/watch?v=${entry.id}`;
-        }
-        if (!pageUrl) return null;
-
-        const thumb =
-          entry.thumbnails?.[entry.thumbnails.length - 1]?.url ||
-          entry.thumbnail ||
-          (sourceKey === 'youtube' && entry.id ? `https://i.ytimg.com/vi/${entry.id}/hqdefault.jpg` : '');
-
-        const dur = formatDuration(entry.duration);
-        const views = Number(entry.view_count) || 0;
-        const statParts = [];
-        if (dur) statParts.push(dur);
-        if (views > 0) statParts.push(`${views.toLocaleString()} views`);
-
-        return {
-          source: sourceKey,
-          id: entry.id || pageUrl,
-          title: decodeHtmlEntities(entry.title || 'Untitled media'),
-          creator: entry.channel || entry.uploader || '',
-          year: entry.upload_date ? String(entry.upload_date).slice(0, 4) : '',
-          popScore: views,
-          stat: statParts.join(' · '),
-          thumb,
-          pageUrl,
-          downloadMode: 'inspect'
-        };
-      })
-      .filter(Boolean);
-  } catch {
-    return [];
-  }
-}
-
-async function fetchDailymotion(query, sortKey) {
-  try {
-    const sortParam = sortKey === 'newest' ? 'recent' : sortKey === 'popular' ? 'visited' : 'relevance';
-    const url = `https://api.dailymotion.com/videos?search=${encodeURIComponent(query)}&fields=id,title,url,thumbnail_240_url,duration,views_total,owner.screenname,created_time&sort=${sortParam}&limit=6`;
-    const data = await fetchJson(url);
-    return (data?.list || []).map(v => {
-      const dur = formatDuration(v.duration);
-      const views = Number(v.views_total) || 0;
-      const year = v.created_time ? String(new Date(v.created_time * 1000).getUTCFullYear()) : '';
-      return {
-        source: 'dailymotion',
-        id: v.id,
-        title: decodeHtmlEntities(v.title || 'Dailymotion video'),
-        creator: v['owner.screenname'] || '',
-        year,
-        popScore: views,
-        stat: [dur, views > 0 ? `${views.toLocaleString()} views` : ''].filter(Boolean).join(' · '),
-        thumb: v.thumbnail_240_url || '',
-        pageUrl: v.url || `https://www.dailymotion.com/video/${v.id}`,
-        downloadMode: 'inspect'
-      };
-    });
-  } catch {
-    return [];
-  }
-}
-
-async function fetchPeerTube(query, sortKey) {
-  try {
-    const sortParam = sortKey === 'newest' ? '-publishedAt' : sortKey === 'popular' ? '-views' : '-match';
-    const url = `https://sepiasearch.org/api/v1/search/videos?search=${encodeURIComponent(query)}&count=6&sort=${encodeURIComponent(sortParam)}&nsfw=false`;
-    const data = await fetchJson(url);
-    return (data?.data || [])
-      .filter(v => v?.url)
-      .map(v => {
-        const dur = formatDuration(v.duration);
-        const views = Number(v.views) || 0;
-        return {
-          source: 'peertube',
-          id: v.uuid || v.url,
-          title: decodeHtmlEntities(v.name || 'PeerTube video'),
-          creator: v.channel?.displayName || v.account?.displayName || '',
-          year: v.publishedAt ? String(v.publishedAt).slice(0, 4) : '',
-          popScore: views,
-          stat: [dur, views > 0 ? `${views.toLocaleString()} views` : ''].filter(Boolean).join(' · '),
-          thumb: v.thumbnailUrl || '',
-          pageUrl: v.url,
-          downloadMode: 'inspect'
-        };
-      });
-  } catch {
-    return [];
-  }
-}
-
-function buildArchiveQuery(query, mode) {
+function buildArchiveQuery(query, mode, creatorHint = '') {
   const cleaned = query.replace(/[+\-&|!(){}[\]^"~*?:\\/]/g, ' ').trim();
   const tokens = cleaned.split(/\s+/).filter(Boolean);
   if (!tokens.length) return '';
@@ -241,25 +129,42 @@ function buildArchiveQuery(query, mode) {
   const phrase = tokens.join(' ');
   const compact = tokens.join('');
 
+  let expr = '';
   if (mode === 'phrase' && tokens.length > 1) {
-    return `(title:("${phrase}")^10 OR title:(${compact}*)^8)`;
+    expr = `(title:("${phrase}")^12 OR title:(${compact}*)^9)`;
+  } else if (mode === 'title') {
+    if (tokens.length === 1) {
+      expr = `title:(${tokens[0]})`;
+    } else {
+      const allInTitle = tokens.map(t => `title:(${t})`).join(' AND ');
+      expr = `(title:("${phrase}")^14 OR title:(${compact}*)^10 OR (${allInTitle}))`;
+    }
+  } else if (tokens.length === 1) {
+    expr = `(title:(${tokens[0]})^4 OR subject:(${tokens[0]})^2 OR ${tokens[0]})`;
+  } else {
+    expr = `(title:("${phrase}")^10 OR "${phrase}"^4 OR (${tokens.join(' AND ')}))`;
   }
 
-  if (mode === 'title') {
-    if (tokens.length === 1) return `title:(${tokens[0]})`;
-    const allInTitle = tokens.map(t => `title:(${t})`).join(' AND ');
-    return `(title:("${phrase}")^12 OR title:(${compact}*)^9 OR (${allInTitle}))`;
+  if (creatorHint) {
+    const cleanCreator = creatorHint.replace(/[+\-&|!(){}[\]^"~*?:\\/]/g, ' ').trim();
+    if (cleanCreator) {
+      expr = `(${expr}) AND (creator:("${cleanCreator}")^6 OR "${cleanCreator}")`;
+    }
   }
 
-  if (tokens.length === 1) {
-    return `(title:(${tokens[0]})^4 OR subject:(${tokens[0]})^2 OR ${tokens[0]})`;
-  }
-  return `(title:("${phrase}")^10 OR "${phrase}"^4 OR (${tokens.join(' AND ')}))`;
+  return expr;
 }
 
 async function fetchArchive(query, iaType, page, options = {}) {
-  const { mode = 'title', librivoxOnly = false, rows = IA_FIRST_PAGE_ROWS, sortKey = 'relevance' } = options;
-  const expr = buildArchiveQuery(query, mode);
+  const {
+    mode = 'title',
+    librivoxOnly = false,
+    rows = IA_FIRST_PAGE_ROWS,
+    sortKey = 'relevance',
+    creatorHint = ''
+  } = options;
+
+  const expr = buildArchiveQuery(query, mode, creatorHint);
   if (!expr) return { items: [], hasMore: false };
 
   const qParts = [expr, 'NOT access-restricted-item:true'];
@@ -308,22 +213,28 @@ async function fetchArchive(query, iaType, page, options = {}) {
 }
 
 async function fetchArchiveSmart(query, iaType, page, options = {}) {
-  const { librivoxOnly = false, sortKey = 'relevance', fallbackMode = false } = options;
+  const {
+    librivoxOnly = false,
+    sortKey = 'relevance',
+    fallbackMode = false,
+    creatorHint = ''
+  } = options;
+
   const tokens = normalizeText(query).split(' ').filter(Boolean);
   const rows = page === 1 ? IA_FIRST_PAGE_ROWS : IA_NEXT_PAGE_ROWS;
 
   if (page === 1) {
     if (tokens.length >= 2) {
       const [phraseRes, titleRes] = await Promise.all([
-        fetchArchive(query, iaType, 1, { mode: 'phrase', librivoxOnly, rows: 16, sortKey }),
-        fetchArchive(query, iaType, 1, { mode: 'title', librivoxOnly, rows, sortKey })
+        fetchArchive(query, iaType, 1, { mode: 'phrase', librivoxOnly, rows: 16, sortKey, creatorHint }),
+        fetchArchive(query, iaType, 1, { mode: 'title', librivoxOnly, rows, sortKey, creatorHint })
       ]);
       const combined = [...phraseRes.items, ...titleRes.items];
       if (combined.length > 0) {
         return { items: combined, hasMore: titleRes.hasMore || phraseRes.hasMore, usedBroad: false };
       }
     } else {
-      const strict = await fetchArchive(query, iaType, 1, { mode: 'title', librivoxOnly, rows, sortKey });
+      const strict = await fetchArchive(query, iaType, 1, { mode: 'title', librivoxOnly, rows, sortKey, creatorHint });
       if (strict.items.length > 0) return { ...strict, usedBroad: false };
     }
 
@@ -335,18 +246,22 @@ async function fetchArchiveSmart(query, iaType, page, options = {}) {
     mode: fallbackMode ? 'broad' : 'title',
     librivoxOnly,
     rows,
-    sortKey
+    sortKey,
+    creatorHint
   });
   return { ...next, usedBroad: fallbackMode };
 }
 
-async function fetchOpenLibrary(query) {
+async function fetchOpenLibrary(query, creatorHint = '') {
   try {
-    const url = `https://openlibrary.org/search.json?q=${encodeURIComponent(query)}&fields=key,title,author_name,first_publish_year,cover_i,ia,ebook_access&limit=10`;
+    const qParam = creatorHint
+      ? `title=${encodeURIComponent(query)}&author=${encodeURIComponent(creatorHint)}`
+      : `q=${encodeURIComponent(query)}`;
+    const url = `https://openlibrary.org/search.json?${qParam}&fields=key,title,author_name,first_publish_year,cover_i,ia,ebook_access&limit=12`;
     const data = await fetchJson(url);
     return (data?.docs || [])
       .filter(doc => doc.ebook_access === 'public' && Array.isArray(doc.ia) && doc.ia.length > 0)
-      .slice(0, 6)
+      .slice(0, 7)
       .map(doc => ({
         source: 'openlibrary',
         id: doc.ia[0],
@@ -355,7 +270,7 @@ async function fetchOpenLibrary(query) {
         title: doc.title || 'Untitled book',
         creator: (doc.author_name || []).slice(0, 2).join(', '),
         year: doc.first_publish_year || '',
-        popScore: 500,
+        popScore: 550,
         stat: 'Open edition',
         thumb: doc.cover_i ? `https://covers.openlibrary.org/b/id/${doc.cover_i}-M.jpg` : '',
         pageUrl: `https://openlibrary.org${doc.key}`
@@ -368,7 +283,7 @@ async function fetchOpenLibrary(query) {
 async function fetchGutendex(query) {
   try {
     const data = await fetchJson(`https://gutendex.com/books/?search=${encodeURIComponent(query)}`);
-    return (data?.results || []).slice(0, 6).map(book => {
+    return (data?.results || []).slice(0, 7).map(book => {
       const fmts = book.formats || {};
       const links = [];
       const epub = fmts['application/epub+zip'];
@@ -401,7 +316,7 @@ async function fetchGutendex(query) {
 
 async function fetchLibriVox(query) {
   try {
-    const url = `https://librivox.org/api/feed/audiobooks/?title=%5E${encodeURIComponent(query)}&format=json&limit=5`;
+    const url = `https://librivox.org/api/feed/audiobooks/?title=%5E${encodeURIComponent(query)}&format=json&limit=6`;
     const data = await fetchJson(url);
     return (data?.books || [])
       .filter(b => b?.url_zip_file)
@@ -411,7 +326,7 @@ async function fetchLibriVox(query) {
         title: decodeHtmlEntities(b.title || 'Audiobook'),
         creator: (b.authors || []).map(a => `${a.first_name || ''} ${a.last_name || ''}`.trim()).filter(Boolean).join(', '),
         year: '',
-        popScore: 300,
+        popScore: 320,
         stat: b.totaltime ? `${b.totaltime} audiobook` : 'Public domain audiobook',
         pageUrl: b.url_librivox || b.url_zip_file,
         directLinks: [{ label: 'ZIP Audiobook', url: b.url_zip_file }]
@@ -428,7 +343,7 @@ async function fetchOpenAlex(query, page, sortKey) {
       newest: 'publication_year:desc',
       relevance: 'relevance_score:desc'
     };
-    const url = `https://api.openalex.org/works?search=${encodeURIComponent(query)}&filter=is_oa:true&sort=${sortMap[sortKey] || 'relevance_score:desc'}&per-page=10&page=${page}`;
+    const url = `https://api.openalex.org/works?search=${encodeURIComponent(query)}&filter=is_oa:true&sort=${sortMap[sortKey] || 'relevance_score:desc'}&per-page=12&page=${page}`;
     const data = await fetchJson(url);
     if (!data) return { items: [], hasMore: false };
 
@@ -454,7 +369,7 @@ async function fetchOpenAlex(query, page, sortKey) {
       })
       .filter(Boolean);
 
-    return { items, hasMore: page * 10 < (data.meta?.count || 0) };
+    return { items, hasMore: page * 12 < (data.meta?.count || 0) };
   } catch {
     return { items: [], hasMore: false };
   }
@@ -496,7 +411,7 @@ async function fetchArxiv(query, sortKey) {
           title: decodeHtmlEntities(titleRaw),
           creator: authors.join(', '),
           year: published.slice(0, 4),
-          popScore: 400,
+          popScore: 420,
           stat: 'arXiv Preprint',
           pageUrl: absUrl,
           directLinks: [{ label: 'Direct PDF', url: pdfUrl }]
@@ -577,7 +492,7 @@ async function fetchGitHub(query, sortKey) {
   try {
     const sortParam = sortKey === 'newest' ? '&sort=updated' : sortKey === 'popular' ? '&sort=stars' : '';
     const data = await fetchJson(
-      `https://api.github.com/search/repositories?q=${encodeURIComponent(query)}${sortParam}&per_page=7`,
+      `https://api.github.com/search/repositories?q=${encodeURIComponent(query)}${sortParam}&per_page=8`,
       SOURCE_TIMEOUT_MS,
       { Accept: 'application/vnd.github+json' }
     );
@@ -600,7 +515,7 @@ async function fetchGitHub(query, sortKey) {
 async function fetchGitLab(query) {
   try {
     const data = await fetchJson(
-      `https://gitlab.com/api/v4/projects?search=${encodeURIComponent(query)}&order_by=star_count&sort=desc&per_page=5&visibility=public`
+      `https://gitlab.com/api/v4/projects?search=${encodeURIComponent(query)}&order_by=star_count&sort=desc&per_page=6&visibility=public`
     );
     return (Array.isArray(data) ? data : []).map(repo => ({
       source: 'gitlab',
@@ -631,7 +546,7 @@ async function fetchFDroid(query) {
         title: app.name || appId || 'Android App',
         creator: app.summary || 'Open-source Android APK',
         year: '',
-        popScore: 350,
+        popScore: 360,
         stat: 'Android APK',
         thumb: app.icon || '',
         pageUrl: app.url
@@ -645,7 +560,7 @@ async function fetchFDroid(query) {
 async function fetchOpenverse(query, kind = 'images') {
   try {
     const endpoint = kind === 'audio' ? 'audio' : 'images';
-    const url = `https://api.openverse.org/v1/${endpoint}/?q=${encodeURIComponent(query)}&page_size=7`;
+    const url = `https://api.openverse.org/v1/${endpoint}/?q=${encodeURIComponent(query)}&page_size=8`;
     const data = await fetchJson(url);
     return (data?.results || [])
       .filter(r => r?.url)
@@ -655,7 +570,7 @@ async function fetchOpenverse(query, kind = 'images') {
         title: r.title || 'Open-licensed media',
         creator: r.creator || r.source || '',
         year: '',
-        popScore: 250,
+        popScore: 260,
         stat: [
           r.width && r.height ? `${r.width}x${r.height}` : '',
           r.duration ? formatDuration(Math.round(r.duration / 1000)) : '',
@@ -705,7 +620,7 @@ async function fetchCommons(query, mediaKind) {
         : mediaKind === 'audio'
         ? ' filetype:audio'
         : ' filetype:bitmap|drawing';
-    const url = `https://commons.wikimedia.org/w/api.php?action=query&generator=search&gsrnamespace=6&gsrsearch=${encodeURIComponent(query + filetypeClause)}&gsrlimit=6&prop=imageinfo&iiprop=url|size|mime&iiurlwidth=160&format=json&formatversion=2`;
+    const url = `https://commons.wikimedia.org/w/api.php?action=query&generator=search&gsrnamespace=6&gsrsearch=${encodeURIComponent(query + filetypeClause)}&gsrlimit=7&prop=imageinfo&iiprop=url|size|mime&iiurlwidth=160&format=json&formatversion=2`;
     const data = await fetchJson(url);
     const pages = (data?.query?.pages || []).sort((a, b) => (a.index || 99) - (b.index || 99));
 
@@ -749,7 +664,7 @@ function detectFromArchiveDocs(docs) {
   return best ? best[0] : 'all';
 }
 
-async function runMetaSearch({ query, cat = 'auto', sort = 'relevance', page = 1 }) {
+async function runMetaSearch({ query, cat = 'auto', sort = 'relevance', page = 1, _isRetry = false }) {
   const parsed = parseSearchQuery(query);
   if (!parsed.cleanQuery) {
     return {
@@ -757,6 +672,7 @@ async function runMetaSearch({ query, cat = 'auto', sort = 'relevance', page = 1
       cleanQuery: '',
       activeCat: 'all',
       suggestion: null,
+      autoCorrectedFrom: null,
       items: [],
       hasMore: false
     };
@@ -778,17 +694,21 @@ async function runMetaSearch({ query, cat = 'auto', sort = 'relevance', page = 1
   }
 
   const catObj = CATEGORIES[activeCat] || CATEGORIES.all;
-  const q = parsed.cleanQuery;
+  const titleQ = parsed.titleQuery;
+  const fullQ = parsed.cleanQuery;
   let items = [];
   let hasMore = false;
 
   if (pageNum > 1) {
     if (catObj.id === 'papers') {
-      const oa = await fetchOpenAlex(q, pageNum, sortKey);
+      const oa = await fetchOpenAlex(fullQ, pageNum, sortKey);
       items = oa.items;
       hasMore = oa.hasMore;
     } else {
-      const ia = await fetchArchiveSmart(q, catObj.iaType, pageNum, { sortKey });
+      const ia = await fetchArchiveSmart(titleQ, catObj.iaType, pageNum, {
+        sortKey,
+        creatorHint: parsed.creatorHint
+      });
       items = ia.items;
       hasMore = ia.hasMore;
     }
@@ -796,9 +716,10 @@ async function runMetaSearch({ query, cat = 'auto', sort = 'relevance', page = 1
     const ranked = rankSearchResults(items, parsed, catObj.id, sortKey, true);
     const payload = {
       query: parsed.original,
-      cleanQuery: parsed.cleanQuery,
+      cleanQuery: fullQ,
       activeCat: catObj.id,
       suggestion,
+      autoCorrectedFrom: null,
       items: ranked,
       hasMore
     };
@@ -811,54 +732,54 @@ async function runMetaSearch({ query, cat = 'auto', sort = 'relevance', page = 1
   let oaJobIndex = -1;
 
   if (catObj.id === 'video') {
-    jobs.push(fetchYtDlpSearch('ytsearch', 'youtube', parsed.original, 8));
-    jobs.push(fetchDailymotion(q, sortKey));
-    jobs.push(fetchPeerTube(q, sortKey));
-    iaJobIndex = jobs.push(fetchArchiveSmart(q, 'movies', 1, { sortKey })) - 1;
-    jobs.push(fetchCommons(q, 'video'));
-    jobs.push(fetchNasa(q, 'video'));
-    jobs.push(fetchZenodo(q, 'video', sortKey));
+    iaJobIndex = jobs.push(fetchArchiveSmart(titleQ, 'movies', 1, { sortKey, creatorHint: parsed.creatorHint })) - 1;
+    jobs.push(fetchCommons(fullQ, 'video'));
+    jobs.push(fetchNasa(fullQ, 'video'));
+    jobs.push(fetchZenodo(fullQ, 'video', sortKey));
   } else if (catObj.id === 'audio') {
-    jobs.push(fetchYtDlpSearch('ytsearch', 'youtube', parsed.original, 7));
-    jobs.push(fetchYtDlpSearch('scsearch', 'soundcloud', q, 6));
-    iaJobIndex = jobs.push(fetchArchiveSmart(q, 'audio', 1, { sortKey, librivoxOnly: parsed.isAudiobook })) - 1;
-    jobs.push(fetchLibriVox(parsed.titleQuery));
-    jobs.push(fetchOpenverse(q, 'audio'));
-    jobs.push(fetchCommons(q, 'audio'));
+    iaJobIndex = jobs.push(fetchArchiveSmart(titleQ, 'audio', 1, {
+      sortKey,
+      librivoxOnly: parsed.isAudiobook,
+      creatorHint: parsed.creatorHint
+    })) - 1;
+    jobs.push(fetchLibriVox(titleQ));
+    jobs.push(fetchOpenverse(fullQ, 'audio'));
+    jobs.push(fetchCommons(fullQ, 'audio'));
+    jobs.push(fetchNasa(fullQ, 'audio'));
   } else if (catObj.id === 'ebook') {
-    iaJobIndex = jobs.push(fetchArchiveSmart(q, 'texts', 1, { sortKey })) - 1;
-    jobs.push(fetchOpenLibrary(q));
-    jobs.push(fetchGutendex(q));
-    jobs.push(fetchZenodo(q, 'publication', sortKey));
-    jobs.push(fetchLibriVox(parsed.titleQuery));
+    iaJobIndex = jobs.push(fetchArchiveSmart(titleQ, 'texts', 1, { sortKey, creatorHint: parsed.creatorHint })) - 1;
+    jobs.push(fetchOpenLibrary(titleQ, parsed.creatorHint));
+    jobs.push(fetchGutendex(fullQ));
+    jobs.push(fetchZenodo(fullQ, 'publication', sortKey));
+    jobs.push(fetchLibriVox(titleQ));
   } else if (catObj.id === 'papers') {
-    oaJobIndex = jobs.push(fetchOpenAlex(q, 1, sortKey)) - 1;
-    jobs.push(fetchArxiv(q, sortKey));
-    jobs.push(fetchEuropePmc(q));
-    jobs.push(fetchZenodo(q, 'publication', sortKey));
-    iaJobIndex = jobs.push(fetchArchiveSmart(q, 'texts', 1, { sortKey })) - 1;
+    oaJobIndex = jobs.push(fetchOpenAlex(fullQ, 1, sortKey)) - 1;
+    jobs.push(fetchArxiv(fullQ, sortKey));
+    jobs.push(fetchEuropePmc(fullQ));
+    jobs.push(fetchZenodo(fullQ, 'publication', sortKey));
+    iaJobIndex = jobs.push(fetchArchiveSmart(titleQ, 'texts', 1, { sortKey, creatorHint: parsed.creatorHint })) - 1;
   } else if (catObj.id === 'software') {
-    jobs.push(fetchGitHub(q, sortKey));
-    jobs.push(fetchGitLab(q));
-    jobs.push(fetchFDroid(q));
-    iaJobIndex = jobs.push(fetchArchiveSmart(q, 'software', 1, { sortKey })) - 1;
-    jobs.push(fetchZenodo(q, 'software', sortKey));
+    jobs.push(fetchGitHub(fullQ, sortKey));
+    jobs.push(fetchGitLab(fullQ));
+    jobs.push(fetchFDroid(fullQ));
+    iaJobIndex = jobs.push(fetchArchiveSmart(titleQ, 'software', 1, { sortKey })) - 1;
+    jobs.push(fetchZenodo(fullQ, 'software', sortKey));
   } else if (catObj.id === 'picture') {
-    jobs.push(fetchOpenverse(q, 'images'));
-    jobs.push(fetchCommons(q, 'image'));
-    jobs.push(fetchNasa(q, 'image'));
-    iaJobIndex = jobs.push(fetchArchiveSmart(q, 'image', 1, { sortKey })) - 1;
-    jobs.push(fetchZenodo(q, 'image', sortKey));
+    jobs.push(fetchOpenverse(fullQ, 'images'));
+    jobs.push(fetchCommons(fullQ, 'image'));
+    jobs.push(fetchNasa(fullQ, 'image'));
+    iaJobIndex = jobs.push(fetchArchiveSmart(titleQ, 'image', 1, { sortKey })) - 1;
+    jobs.push(fetchZenodo(fullQ, 'image', sortKey));
   } else {
-    jobs.push(fetchYtDlpSearch('ytsearch', 'youtube', parsed.original, 6));
-    iaJobIndex = jobs.push(fetchArchiveSmart(q, '', 1, { sortKey })) - 1;
-    jobs.push(fetchOpenLibrary(q));
-    jobs.push(fetchGutendex(q));
-    oaJobIndex = jobs.push(fetchOpenAlex(q, 1, sortKey)) - 1;
-    jobs.push(fetchArxiv(q, sortKey));
-    jobs.push(fetchGitHub(q, sortKey));
-    jobs.push(fetchZenodo(q, '', sortKey));
-    jobs.push(fetchOpenverse(q, 'images'));
+    iaJobIndex = jobs.push(fetchArchiveSmart(titleQ, '', 1, { sortKey, creatorHint: parsed.creatorHint })) - 1;
+    jobs.push(fetchOpenLibrary(titleQ, parsed.creatorHint));
+    jobs.push(fetchGutendex(fullQ));
+    oaJobIndex = jobs.push(fetchOpenAlex(fullQ, 1, sortKey)) - 1;
+    jobs.push(fetchArxiv(fullQ, sortKey));
+    jobs.push(fetchGitHub(fullQ, sortKey));
+    jobs.push(fetchFDroid(fullQ));
+    jobs.push(fetchZenodo(fullQ, '', sortKey));
+    jobs.push(fetchOpenverse(fullQ, 'images'));
   }
 
   const settled = await Promise.allSettled(jobs);
@@ -875,9 +796,29 @@ async function runMetaSearch({ query, cat = 'auto', sort = 'relevance', page = 1
   });
 
   if (collected.length === 0 && catObj.iaType) {
-    const broad = await fetchArchiveSmart(q, '', 1, { sortKey });
+    const broad = await fetchArchiveSmart(titleQ, '', 1, { sortKey });
     collected.push(...broad.items);
     hasMore = broad.hasMore;
+  }
+
+  // If the query returned zero results and Wikipedia provided a spelling fix, auto-recover once.
+  if (collected.length === 0 && suggestion && !_isRetry) {
+    const recovered = await runMetaSearch({
+      query: suggestion,
+      cat,
+      sort: sortKey,
+      page: 1,
+      _isRetry: true
+    });
+    if (recovered.items.length > 0) {
+      const payload = {
+        ...recovered,
+        suggestion: null,
+        autoCorrectedFrom: parsed.original
+      };
+      searchCache.set(cacheKey, payload);
+      return payload;
+    }
   }
 
   let effectiveCat = catObj.id;
@@ -890,9 +831,10 @@ async function runMetaSearch({ query, cat = 'auto', sort = 'relevance', page = 1
 
   const payload = {
     query: parsed.original,
-    cleanQuery: parsed.cleanQuery,
+    cleanQuery: fullQ,
     activeCat: effectiveCat,
     suggestion,
+    autoCorrectedFrom: null,
     items: ranked,
     hasMore
   };
@@ -905,7 +847,8 @@ async function resolveItemFiles({ source, id, cat = 'all', query = '' }) {
   const safeId = String(id || '').trim();
   if (!safeId) return [];
 
-  const cacheKey = `${source}:${safeId}:${cat}`;
+  const parsed = parseSearchQuery(query);
+  const cacheKey = `${source}:${safeId}:${cat}:${parsed.requestedFormat || ''}`;
   const cached = filesCache.get(cacheKey);
   if (cached) return cached;
 
@@ -915,7 +858,7 @@ async function resolveItemFiles({ source, id, cat = 'all', query = '' }) {
     const data = await fetchJson(`https://archive.org/metadata/${encodeURIComponent(safeId)}/files`, 6000);
     const rawFiles = Array.isArray(data?.result) ? data.result : [];
     const preferredExts = (CATEGORIES[cat] || CATEGORIES.all).exts;
-    const queryTokens = normalizeText(query).split(' ').filter(t => t.length >= 2);
+    const queryTokens = normalizeText(parsed.titleQuery || query).split(' ').filter(t => t.length >= 2);
 
     files = rawFiles
       .filter(f => f?.name && !SKIP_FILE_REGEX.test(f.name) && !SKIP_NAME_REGEX.test(f.name))
@@ -923,13 +866,14 @@ async function resolveItemFiles({ source, id, cat = 'all', query = '' }) {
         const ext = (f.name.split('.').pop() || '').toLowerCase();
         const normName = normalizeText(f.name);
         const nameHits = queryTokens.reduce((acc, tok) => acc + (normName.includes(tok) ? 1 : 0), 0);
+        const exactFormatBoost = parsed.requestedFormat && ext === parsed.requestedFormat ? 12 : 0;
         const extScore = preferredExts.includes(ext) ? 4 : (f.source === 'original' ? 1 : 0);
         const safePath = f.name.split('/').map(encodeURIComponent).join('/');
         return {
           name: f.name,
           ext,
           size: Number(f.size) || 0,
-          _score: extScore * 2 + nameHits,
+          _score: exactFormatBoost + extScore * 2 + nameHits,
           url: `https://archive.org/download/${encodeURIComponent(safeId)}/${safePath}`
         };
       })

@@ -1,6 +1,8 @@
+// Parses natural-language user queries into clean search terms, constraints, and intent hints.
+
 const FORMAT_TOKENS = new Set([
   'pdf', 'epub', 'mobi', 'cbz', 'cbr', 'djvu', 'txt',
-  'mp4', 'mkv', 'avi', 'mov', 'webm',
+  'mp4', 'mkv', 'avi', 'mov', 'webm', 'ogv',
   'mp3', 'flac', 'wav', 'm4a', 'ogg',
   'apk', 'exe', 'dmg', 'iso', 'zip', '7z', 'rar', 'deb', 'msi', 'appimage',
   'png', 'jpg', 'jpeg', 'webp', 'svg', 'gif', 'psd'
@@ -9,7 +11,7 @@ const FORMAT_TOKENS = new Set([
 const LEADING_FILLER_REGEX = /^(?:please\s+)?(?:download|get|find|search(?:\s+for)?|fetch|give\s+me|watch|listen(?:\s+to)?|read|free)\s+/i;
 
 const INTENT_STRIP_REGEX =
-  /\b(full\s+movie|watch\s+online|direct\s+download|free\s+download|download\s+free|research\s+paper|scientific\s+paper|pdf\s+download|mp3\s+download|mp4\s+download|video\s+song|full\s+video|full\s+song|official\s+video|download|ebook|e-book|audiobook|installer|portable|wallpaper|wallpapers)\b/gi;
+  /\b(full\s+movie|watch\s+online|direct\s+download|free\s+download|download\s+free|research\s+paper|scientific\s+paper|pdf\s+download|mp3\s+download|mp4\s+download|download|ebook|e-book|audiobook|installer|portable|wallpaper|wallpapers)\b/gi;
 
 const FORMAT_TO_CAT = {
   pdf: 'ebook',
@@ -23,6 +25,7 @@ const FORMAT_TO_CAT = {
   avi: 'video',
   mov: 'video',
   webm: 'video',
+  ogv: 'video',
   mp3: 'audio',
   flac: 'audio',
   wav: 'audio',
@@ -72,23 +75,23 @@ function detectCategoryFromSignals(rawQuery, requestedFormat) {
   if (/^[a-z0-9_.-]+\/[a-z0-9_.-]+$/i.test(rawQuery.trim())) {
     return { cat: 'software', isAudiobook: false };
   }
-  if (/\b(apk|f-droid|fdroid|github|gitlab|software|installer|portable|firmware|rom|emulator|driver|plugin|open\s+source|app|android\s+app|v\d+\.\d+)\b/.test(q)) {
+  if (/\b(apk|f-droid|fdroid|github|gitlab|software|installer|portable|firmware|rom|emulator|driver|plugin|open\s+source|android\s+app|v\d+\.\d+)\b/.test(q)) {
     return { cat: 'software', isAudiobook: false };
   }
-  if (/\b(mp3|flac|wav|ogg|m4a|song|album|soundtrack|ost|podcast|discography|remix|lyrics|audio|music|symphony|track|mixtape|lofi)\b/.test(q)) {
+  if (/\b(mp3|flac|wav|ogg|m4a|song|album|soundtrack|ost|podcast|discography|remix|audio|music|symphony|concert|mixtape)\b/.test(q)) {
     return { cat: 'audio', isAudiobook: false };
   }
   if (/\b(epub|mobi|cbz|cbr|djvu|book|ebook|e-book|novel|manga|manhwa|comic|textbook|handbook|manual|biography|autobiography)\b/.test(q)) {
     return { cat: 'ebook', isAudiobook: false };
   }
-  if (/\b(mkv|mp4|avi|mov|1080p|720p|4k|2160p|bluray|blu-ray|webrip|web-dl|movie|film|season|episode|s\d{1,2}e\d{1,2}|series|anime|documentary|trailer|tutorial|lecture|youtube|vimeo|dailymotion)\b/.test(q)) {
+  if (/\b(mkv|mp4|avi|mov|1080p|720p|4k|2160p|bluray|blu-ray|webrip|web-dl|movie|film|season|episode|s\d{1,2}e\d{1,2}|series|anime|documentary|lecture|footage)\b/.test(q)) {
     return { cat: 'video', isAudiobook: false };
   }
-  if (/\b(png|jpg|jpeg|webp|svg|psd|gif|wallpaper|wallpapers|icon|icons|vector|sprite|texture|mockup|photo|photograph|transparent|stock\s+image)\b/.test(q)) {
+  if (/\b(png|jpg|jpeg|webp|svg|psd|gif|wallpaper|wallpapers|icon|icons|vector|sprite|texture|mockup|photo|photograph|transparent|stock\s+image|illustration)\b/.test(q)) {
     return { cat: 'picture', isAudiobook: false };
   }
   if (requestedFormat && FORMAT_TO_CAT[requestedFormat]) {
-    if (requestedFormat === 'pdf' && /\b(study|analysis|algorithm|model|neural|quantum|theorem|survey|review)\b/.test(q)) {
+    if (requestedFormat === 'pdf' && /\b(study|analysis|algorithm|model|neural|quantum|theorem|survey|review|attention)\b/.test(q)) {
       return { cat: 'papers', isAudiobook: false };
     }
     return { cat: FORMAT_TO_CAT[requestedFormat], isAudiobook: false };
@@ -104,19 +107,27 @@ function parseSearchQuery(rawInput) {
       original: '',
       cleanQuery: '',
       titleQuery: '',
+      exactPhrase: '',
       creatorHint: '',
       yearHint: null,
       requestedFormat: null,
       detectedCat: null,
       isAudiobook: false,
-      askedForClip: false
+      askedForDerivative: false
     };
   }
 
-  let working = original.replace(LEADING_FILLER_REGEX, '').trim() || original;
+  let exactPhrase = '';
+  const quotedMatch = original.match(/"([^"]{2,100})"/);
+  if (quotedMatch) {
+    exactPhrase = quotedMatch[1].trim();
+  }
+
+  const unquoted = original.replace(/"/g, '').replace(LEADING_FILLER_REGEX, '').trim() || original.replace(/"/g, '');
+  let working = unquoted;
 
   let requestedFormat = null;
-  const formatMatch = working.match(/(?:\.|\b)(pdf|epub|mobi|cbz|cbr|djvu|mp4|mkv|avi|mov|webm|mp3|flac|wav|m4a|ogg|apk|exe|dmg|iso|zip|7z|rar|deb|msi|appimage|png|jpg|jpeg|webp|svg|gif|psd)\b/i);
+  const formatMatch = working.match(/(?:\.|\b)(pdf|epub|mobi|cbz|cbr|djvu|mp4|mkv|avi|mov|webm|ogv|mp3|flac|wav|m4a|ogg|apk|exe|dmg|iso|zip|7z|rar|deb|msi|appimage|png|jpg|jpeg|webp|svg|gif|psd)\b/i);
   if (formatMatch) {
     const candidate = formatMatch[1].toLowerCase();
     if (FORMAT_TOKENS.has(candidate)) {
@@ -125,17 +136,21 @@ function parseSearchQuery(rawInput) {
   }
 
   const { cat: detectedCat, isAudiobook } = detectCategoryFromSignals(original, requestedFormat);
-  const askedForClip = /\b(song|trailer|teaser|clip|scene|promo|review|reaction|shorts|reel|music\s+video|live)\b/i.test(original);
+  const askedForDerivative = /\b(summary|study\s+guide|workbook|companion|cliffnotes|analysis|review|reaction|trailer|teaser|clip|promo|commentary)\b/i.test(original);
 
-  let creatorHint = '';
-  const byMatch = working.match(/^(.+?)\s+\bby\s+([a-z0-9 .,'&-]{2,50})$/i);
-  if (byMatch && byMatch[1].trim().length >= 2) {
-    working = byMatch[1].trim();
-    creatorHint = byMatch[2].trim();
+  // Strip intent phrases and requested format before parsing author or year modifiers.
+  let cleaned = working.replace(INTENT_STRIP_REGEX, ' ');
+  if (requestedFormat) {
+    cleaned = cleaned.replace(new RegExp(`(?:\\.|\\b)${requestedFormat}\\b`, 'gi'), ' ');
+  }
+  cleaned = cleaned.replace(/\b(in|for|with|as|format|file|free|online|hd|uhd|4k|1080p|720p)\s*$/gi, ' ');
+  cleaned = cleaned.replace(/\s+/g, ' ').trim();
+  if (cleaned.length >= 2) {
+    working = cleaned;
   }
 
   let yearHint = null;
-  const yearMatch = working.match(/\b(19\d{2}|20[0-2]\d)\b/);
+  const yearMatch = working.match(/\b(18\d{2}|19\d{2}|20[0-2]\d)\b/);
   if (yearMatch) {
     const withoutYear = working.replace(yearMatch[0], ' ').replace(/\s+/g, ' ').trim();
     if (withoutYear.length >= 3) {
@@ -144,26 +159,31 @@ function parseSearchQuery(rawInput) {
     }
   }
 
-  let stripped = working.replace(INTENT_STRIP_REGEX, ' ');
-  if (requestedFormat) {
-    stripped = stripped.replace(new RegExp(`(?:\\.|\\b)${requestedFormat}\\b`, 'gi'), ' ');
+  let creatorHint = '';
+  const authorPrefixMatch = working.match(/\bauthor:([a-z0-9 .,'&-]{2,50})$/i);
+  const byMatch = working.match(/^(.+?)\s+\bby\s+([a-z0-9 .,'&-]{2,50})$/i);
+  if (authorPrefixMatch) {
+    creatorHint = authorPrefixMatch[1].trim();
+    working = working.replace(authorPrefixMatch[0], ' ').replace(/\s+/g, ' ').trim();
+  } else if (byMatch && byMatch[1].trim().length >= 2) {
+    working = byMatch[1].trim();
+    creatorHint = byMatch[2].trim();
   }
-  stripped = stripped.replace(/\b(in|for|with|as|format|file|free|online|hd|uhd|4k|1080p|720p)\s*$/gi, ' ');
-  stripped = stripped.replace(/\s+/g, ' ').trim();
 
-  const titleQuery = stripped.length >= 2 ? stripped : working;
+  const titleQuery = exactPhrase || (working.length >= 2 ? working : unquoted);
   const cleanQuery = creatorHint ? `${titleQuery} ${creatorHint}` : titleQuery;
 
   return {
     original,
     cleanQuery,
     titleQuery,
+    exactPhrase,
     creatorHint,
     yearHint,
     requestedFormat,
     detectedCat,
     isAudiobook,
-    askedForClip
+    askedForDerivative
   };
 }
 
