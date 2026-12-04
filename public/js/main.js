@@ -2,6 +2,13 @@
   const { useState, useEffect, useRef, useCallback } = window.React;
   const html = window.htm.bind(window.React.createElement);
 
+  // Direct Render backend URL used when the static frontend is hosted on Vercel or a custom domain.
+  const RENDER_BACKEND_URL = 'https://video-downloader-dk9k.onrender.com';
+  const IS_LOCAL_HOST =
+    window.location.hostname === 'localhost' || window.location.hostname === '127.0.0.1';
+  const IS_RENDER_HOST = window.location.hostname.endsWith('.onrender.com');
+  const API_BASE = IS_LOCAL_HOST || IS_RENDER_HOST ? '' : RENDER_BACKEND_URL;
+
   class AppErrorBoundary extends window.React.Component {
     constructor(props) {
       super(props);
@@ -126,7 +133,7 @@
         if (err.name === 'AbortError') throw err;
         lastError = err;
         if (attempt === 0) {
-          await new Promise(r => setTimeout(r, 350));
+          await new Promise(r => setTimeout(r, 1200));
         }
       }
     }
@@ -173,7 +180,7 @@
 
       try {
         const res = await postJsonWithRetry(
-          '/api/info',
+          `${API_BASE}/api/info`,
           { url: normalized, forceRefresh },
           controller.signal
         );
@@ -200,13 +207,13 @@
 
         let serverOnline = false;
         try {
-          const ping = await fetch('/api/health', { signal: AbortSignal.timeout(2000) });
+          const ping = await fetch(`${API_BASE}/api/health`, { signal: AbortSignal.timeout(4000) });
           serverOnline = ping.ok;
         } catch {}
 
         if (!serverOnline) {
           setApologyText(
-            'Cannot reach the OpenFetch server right now. Please try again in a moment.'
+            'The video engine is waking up right now. Wait a few seconds and click Retry.'
           );
         } else {
           setApologyText(
@@ -276,7 +283,7 @@
       resolution: String(resolution),
       bitrate: String(bitrate)
     });
-    return `/api/download?${params.toString()}`;
+    return `${API_BASE}/api/download?${params.toString()}`;
   }
 
   function InspectorCard({ mediaData, sourceUrl, onRefreshInspect }) {
@@ -319,7 +326,7 @@
         : { url: sourceUrl, title: mediaData.title, type: 'mp4', resolution: selVal };
 
     const proxiedThumb = mediaData.thumbnail
-      ? `/api/proxy-image?url=${encodeURIComponent(mediaData.thumbnail)}`
+      ? `${API_BASE}/api/proxy-image?url=${encodeURIComponent(mediaData.thumbnail)}`
       : '';
 
     const showVideoSection = formatTab === 'all' || formatTab === 'video';
@@ -539,6 +546,12 @@
     const anyBusy = isLoading || Boolean(archive?.isSearching);
     const isHomeCentered = activeView === 'home' && !mediaData && !isLoading && !archive?.isActive;
     const isSearchKeyword = Boolean(urlInput.trim()) && !isLikelyUrl(urlInput);
+
+    // Silently wake up the Render backend in the background as soon as the static page loads.
+    useEffect(() => {
+      if (!API_BASE) return;
+      fetch(`${API_BASE}/api/health`, { mode: 'cors' }).catch(() => {});
+    }, []);
 
     // Dismisses virtual keyboards on mobile browsers after search submission or paste.
     const dismissKeyboard = useCallback(() => {
