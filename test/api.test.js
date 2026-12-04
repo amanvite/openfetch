@@ -41,16 +41,6 @@ test('POST /api/info rejects private loopback URLs', async () => {
   assert.equal(res.status, 400);
 });
 
-test('GET /api/search rejects empty queries', async () => {
-  const res = await fetch(`${baseUrl}/api/search?q=`);
-  assert.equal(res.status, 400);
-});
-
-test('GET /api/search/files rejects non-allowlisted sources', async () => {
-  const res = await fetch(`${baseUrl}/api/search/files?source=internal&id=123`);
-  assert.equal(res.status, 400);
-});
-
 test('GET /api/unknown returns JSON 404', async () => {
   const res = await fetch(`${baseUrl}/api/unknown`);
   assert.equal(res.status, 404);

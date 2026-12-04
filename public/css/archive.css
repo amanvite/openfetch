@@ -322,16 +322,11 @@
 
 .of-archive-source-tag.github { background: #202124; color: #ffffff; }
 .of-archive-source-tag.gitlab { background: #fce8e6; color: #c5221f; }
-.of-archive-source-tag.fdroid { background: #e8f0fe; color: #174ea6; }
 .of-archive-source-tag.gutenberg { background: #e8f0fe; color: #1967d2; }
 .of-archive-source-tag.openlibrary { background: #e4f7fb; color: #007b83; }
 .of-archive-source-tag.zenodo { background: #e8f0fe; color: #174ea6; }
 .of-archive-source-tag.commons { background: #e6f4ea; color: #137333; }
 .of-archive-source-tag.openalex { background: #f3e8fd; color: #7627bb; }
-.of-archive-source-tag.arxiv { background: #fce8e6; color: #a50e0e; }
-.of-archive-source-tag.europepmc { background: #e6f4ea; color: #137333; }
-.of-archive-source-tag.openverse { background: #f3e8fd; color: #7627bb; }
-.of-archive-source-tag.nasa { background: #e8f0fe; color: #0b3d91; }
 .of-archive-source-tag.librivox { background: #fef7e0; color: #b06000; }
 
 .of-archive-actions {
