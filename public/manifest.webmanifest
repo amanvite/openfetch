@@ -1,0 +1,18 @@
+{
+  "name": "OpenFetch",
+  "short_name": "OpenFetch",
+  "description": "Fast public archive search and direct video/audio downloader.",
+  "start_url": "/",
+  "scope": "/",
+  "display": "standalone",
+  "background_color": "#ffffff",
+  "theme_color": "#ffffff",
+  "icons": [
+    {
+      "src": "/icon.svg",
+      "sizes": "any",
+      "type": "image/svg+xml",
+      "purpose": "any"
+    }
+  ]
+}

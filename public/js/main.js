@@ -9,6 +9,9 @@
   const IS_RENDER_HOST = window.location.hostname.endsWith('.onrender.com');
   const API_BASE = IS_LOCAL_HOST || IS_RENDER_HOST ? '' : RENDER_BACKEND_URL;
 
+  const WAKE_RETRY_DELAYS_MS = [1500, 3500, 6500];
+  const WAKE_NOTICE_DELAY_MS = 4500;
+
   class AppErrorBoundary extends window.React.Component {
     constructor(props) {
       super(props);
@@ -119,36 +122,76 @@
     }
   }
 
-  async function postJsonWithRetry(endpoint, payload, signal) {
+  function waitWithSignal(ms, signal) {
+    return new Promise((resolve, reject) => {
+      if (signal?.aborted) {
+        reject(Object.assign(new Error('Aborted'), { name: 'AbortError' }));
+        return;
+      }
+      const timer = setTimeout(() => {
+        signal?.removeEventListener('abort', onAbort);
+        resolve();
+      }, ms);
+      const onAbort = () => {
+        clearTimeout(timer);
+        reject(Object.assign(new Error('Aborted'), { name: 'AbortError' }));
+      };
+      signal?.addEventListener('abort', onAbort, { once: true });
+    });
+  }
+
+  // Retries transient network errors and 502/503/504 responses while Render wakes up.
+  async function postJsonWithRetry(endpoint, payload, signal, onWakingUp) {
     let lastError = null;
-    for (let attempt = 0; attempt < 2; attempt++) {
+    const totalAttempts = WAKE_RETRY_DELAYS_MS.length + 1;
+
+    for (let attempt = 0; attempt < totalAttempts; attempt++) {
       try {
-        return await fetch(endpoint, {
+        const res = await fetch(endpoint, {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify(payload),
           signal
         });
+
+        if ([502, 503, 504].includes(res.status) && attempt < WAKE_RETRY_DELAYS_MS.length) {
+          if (typeof onWakingUp === 'function') onWakingUp();
+          await waitWithSignal(WAKE_RETRY_DELAYS_MS[attempt], signal);
+          continue;
+        }
+
+        return res;
       } catch (err) {
         if (err.name === 'AbortError') throw err;
         lastError = err;
-        if (attempt === 0) {
-          await new Promise(r => setTimeout(r, 1200));
+        if (attempt < WAKE_RETRY_DELAYS_MS.length) {
+          if (typeof onWakingUp === 'function') onWakingUp();
+          await waitWithSignal(WAKE_RETRY_DELAYS_MS[attempt], signal);
         }
       }
     }
+
     throw lastError;
   }
 
   function useMediaInspector() {
     const [urlInput, setUrlInput] = useState('');
     const [isLoading, setIsLoading] = useState(false);
+    const [isWakingUp, setIsWakingUp] = useState(false);
     const [apologyText, setApologyText] = useState('');
     const [canRetry, setCanRetry] = useState(false);
     const [mediaData, setMediaData] = useState(null);
     const [inspectedUrl, setInspectedUrl] = useState('');
 
     const abortControllerRef = useRef(null);
+    const wakeTimerRef = useRef(null);
+
+    const clearWakeTimer = useCallback(() => {
+      if (wakeTimerRef.current) {
+        clearTimeout(wakeTimerRef.current);
+        wakeTimerRef.current = null;
+      }
+    }, []);
 
     useEffect(() => {
       const params = new URLSearchParams(window.location.search);
@@ -161,28 +204,38 @@
       }
 
       return () => {
+        clearWakeTimer();
         abortControllerRef.current?.abort();
       };
-    }, []);
+    }, [clearWakeTimer]);
 
     const inspectUrl = useCallback(async (rawUrl, forceRefresh = false) => {
       const normalized = normalizeClientUrl(rawUrl);
       if (!normalized) return false;
 
+      clearWakeTimer();
       abortControllerRef.current?.abort();
       const controller = new AbortController();
       abortControllerRef.current = controller;
 
       setIsLoading(true);
+      setIsWakingUp(false);
       setApologyText('');
       setCanRetry(false);
       setMediaData(null);
+
+      wakeTimerRef.current = setTimeout(() => {
+        if (!controller.signal.aborted) {
+          setIsWakingUp(true);
+        }
+      }, WAKE_NOTICE_DELAY_MS);
 
       try {
         const res = await postJsonWithRetry(
           `${API_BASE}/api/info`,
           { url: normalized, forceRefresh },
-          controller.signal
+          controller.signal,
+          () => setIsWakingUp(true)
         );
 
         const data = await res.json().catch(() => null);
@@ -213,7 +266,7 @@
 
         if (!serverOnline) {
           setApologyText(
-            'The video engine is waking up right now. Wait a few seconds and click Retry.'
+            'The video engine is still starting up. Wait a few seconds and click Retry.'
           );
         } else {
           setApologyText(
@@ -223,18 +276,22 @@
         setCanRetry(true);
         return false;
       } finally {
+        clearWakeTimer();
         setIsLoading(false);
+        setIsWakingUp(false);
       }
-    }, []);
+    }, [clearWakeTimer]);
 
     const clearInspectorState = useCallback(() => {
+      clearWakeTimer();
       abortControllerRef.current?.abort();
       setMediaData(null);
       setInspectedUrl('');
       setApologyText('');
       setCanRetry(false);
       setIsLoading(false);
-    }, []);
+      setIsWakingUp(false);
+    }, [clearWakeTimer]);
 
     const resetInspector = useCallback(() => {
       clearInspectorState();
@@ -245,6 +302,7 @@
       urlInput,
       setUrlInput,
       isLoading,
+      isWakingUp,
       apologyText,
       canRetry,
       mediaData,
@@ -255,10 +313,16 @@
     };
   }
 
-  function InspectorSkeleton() {
+  function InspectorSkeleton({ isWakingUp }) {
     return html`
-      <div className="skeleton-card" aria-hidden="true">
-        <div className="skeleton-top">
+      <div className="skeleton-card" aria-busy="true">
+        ${isWakingUp && html`
+          <div className="wake-notice" role="status" aria-live="polite">
+            <span className="wake-dot"></span>
+            <span>Waking up the media engine, this can take a few seconds...</span>
+          </div>
+        `}
+        <div className="skeleton-top" aria-hidden="true">
           <div className="skeleton-box skeleton-thumb"></div>
           <div className="skeleton-lines">
             <div className="skeleton-box" style=${{ height: '22px', width: '78%' }}></div>
@@ -266,7 +330,7 @@
             <div className="skeleton-box" style=${{ height: '42px', width: '100%', marginTop: '6px' }}></div>
           </div>
         </div>
-        <div className="skeleton-rows">
+        <div className="skeleton-rows" aria-hidden="true">
           <div className="skeleton-box" style=${{ height: '54px', width: '100%' }}></div>
           <div className="skeleton-box" style=${{ height: '54px', width: '100%' }}></div>
           <div className="skeleton-box" style=${{ height: '54px', width: '100%' }}></div>
@@ -533,6 +597,7 @@
       urlInput,
       setUrlInput,
       isLoading,
+      isWakingUp,
       apologyText,
       canRetry,
       mediaData,
@@ -826,7 +891,7 @@
                 </div>
               `}
 
-              ${isLoading && !mediaData && html`<${InspectorSkeleton} />`}
+              ${isLoading && !mediaData && html`<${InspectorSkeleton} isWakingUp=${isWakingUp} />`}
 
               ${mediaData && html`
                 <${InspectorCard}

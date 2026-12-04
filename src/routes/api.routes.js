@@ -22,6 +22,16 @@ const proxyLimiter = createRateLimiter({ windowMs: 60000, max: 60 });
 const infoConcurrency = createConcurrencyLimiter(3);
 const downloadConcurrency = createConcurrencyLimiter(3);
 
+const FRONTEND_URL = String(process.env.FRONTEND_URL || 'https://openfetch.me').replace(/\/+$/, '');
+
+function buildApologyRedirect(req) {
+  const host = String(req.headers.host || '').toLowerCase();
+  if (host.startsWith('localhost:') || host.startsWith('127.0.0.1:')) {
+    return '/?apology=1';
+  }
+  return `${FRONTEND_URL}/?apology=1`;
+}
+
 router.get('/health', (req, res) => {
   res.json({
     status: 'ok',
@@ -100,7 +110,7 @@ router.get('/download', downloadLimiter, downloadConcurrency, requireSafeTargetU
   } catch (err) {
     console.error('[Download Stream Error]:', err.message);
     if (!res.headersSent) {
-      return res.redirect('/?apology=1');
+      return res.redirect(buildApologyRedirect(req));
     }
     try { res.end(); } catch {}
   }

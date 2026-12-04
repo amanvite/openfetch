@@ -24,8 +24,8 @@ function isAllowedOrigin(origin) {
     .filter(Boolean);
   if (extra.includes(origin)) return true;
 
-  // Allow Vercel preview deployments before DNS cutover.
-  if (/^https:\/\/[a-z0-9-]+\.vercel\.app$/i.test(origin)) return true;
+  // Restrict preview access strictly to OpenFetch deployments on Vercel.
+  if (/^https:\/\/openfetch(?:-[a-z0-9-]+)?\.vercel\.app$/i.test(origin)) return true;
   return false;
 }
 
