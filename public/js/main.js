@@ -61,6 +61,21 @@
     </svg>
   `;
 
+  const DownloadGlyph = () => html`
+    <svg className="dl-btn-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+      <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"></path>
+      <polyline points="7 10 12 15 17 10"></polyline>
+      <line x1="12" y1="15" x2="12" y2="3"></line>
+    </svg>
+  `;
+
+  const RefreshGlyph = () => html`
+    <svg className="refresh-btn-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.1" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+      <polyline points="23 4 23 10 17 10"></polyline>
+      <path d="M20.49 15a9 9 0 1 1-2.12-9.36L23 10"></path>
+    </svg>
+  `;
+
   const FILE_EXT_TLDS = new Set([
     'js', 'ts', 'py', 'rb', 'go', 'rs', 'cpp', 'cs', 'java', 'php', 'html', 'css', 'json', 'xml',
     'pdf', 'epub', 'mobi', 'txt', 'doc', 'docx', 'csv', 'md',
@@ -241,13 +256,13 @@
           <div className="skeleton-lines">
             <div className="skeleton-box" style=${{ height: '22px', width: '78%' }}></div>
             <div className="skeleton-box" style=${{ height: '16px', width: '48%' }}></div>
-            <div className="skeleton-box" style=${{ height: '38px', width: '62%', marginTop: '8px' }}></div>
+            <div className="skeleton-box" style=${{ height: '42px', width: '100%', marginTop: '6px' }}></div>
           </div>
         </div>
         <div className="skeleton-rows">
-          <div className="skeleton-box" style=${{ height: '48px', width: '100%' }}></div>
-          <div className="skeleton-box" style=${{ height: '48px', width: '100%' }}></div>
-          <div className="skeleton-box" style=${{ height: '48px', width: '100%' }}></div>
+          <div className="skeleton-box" style=${{ height: '54px', width: '100%' }}></div>
+          <div className="skeleton-box" style=${{ height: '54px', width: '100%' }}></div>
+          <div className="skeleton-box" style=${{ height: '54px', width: '100%' }}></div>
         </div>
       </div>
     `;
@@ -335,8 +350,8 @@
 
             ${(mediaData.extractor || mediaData.uploader) && html`
               <div className="media-badge-row">
-                ${mediaData.extractor && html`<span className="meta-pill">Source: ${mediaData.extractor}</span>`}
-                ${mediaData.uploader && html`<span className="meta-pill">Channel: ${mediaData.uploader}</span>`}
+                ${mediaData.extractor && html`<span className="meta-pill">${mediaData.extractor}</span>`}
+                ${mediaData.uploader && html`<span className="meta-pill">${mediaData.uploader}</span>`}
               </div>
             `}
 
@@ -368,7 +383,8 @@
                 className="btn-download-main"
                 download
               >
-                Download Now
+                <${DownloadGlyph} />
+                <span>Download Now</span>
               </a>
             </div>
           </div>
@@ -381,21 +397,21 @@
               className=${`format-tab-btn ${formatTab === 'all' ? 'active' : ''}`}
               onClick=${() => setFormatTab('all')}
             >
-              All Formats (${videoFormats.length + audioFormats.length})
+              All (${videoFormats.length + audioFormats.length})
             </button>
             <button
               type="button"
               className=${`format-tab-btn ${formatTab === 'video' ? 'active' : ''}`}
               onClick=${() => setFormatTab('video')}
             >
-              Video MP4 (${videoFormats.length})
+              MP4 (${videoFormats.length})
             </button>
             <button
               type="button"
               className=${`format-tab-btn ${formatTab === 'audio' ? 'active' : ''}`}
               onClick=${() => setFormatTab('audio')}
             >
-              Audio MP3 (${audioFormats.length})
+              MP3 (${audioFormats.length})
             </button>
           </div>
 
@@ -404,19 +420,21 @@
             className="refresh-streams-btn"
             onClick=${onRefreshInspect}
             title="Re-fetch fresh stream links"
+            aria-label="Refresh stream links"
           >
-            Refresh Links
+            <${RefreshGlyph} />
+            <span>Refresh</span>
           </button>
         </div>
 
         ${showVideoSection && html`
-          <div className="stream-bento-list" style=${{ marginTop: '14px' }}>
+          <div className="stream-bento-list" style=${{ marginTop: '12px' }}>
             ${videoFormats.map(vf => {
               const res = vf.resolution;
               const isUhd = res >= 1440;
               const badge =
                 res >= 2160
-                  ? '4K UHD'
+                  ? '4K'
                   : res >= 1440
                   ? '2K QHD'
                   : res >= 1080
@@ -428,19 +446,24 @@
               const rowKey = `mp4-${res}`;
               return html`
                 <div key=${rowKey} className="stream-bento-row">
-                  <div className="stream-row-left">
-                    <span className="stream-format-name">MP4 ${res}p</span>
-                    <span className=${`res-tag ${isUhd ? 'uhd' : ''}`}>${badge}</span>
+                  <div className="stream-row-info">
+                    <div className="stream-row-top">
+                      <span className="stream-format-name">MP4 ${res}p</span>
+                      <span className=${`res-tag ${isUhd ? 'uhd' : ''}`}>${badge}</span>
+                      ${vf.sizeText && html`<span className="size-pill">${vf.sizeText}</span>`}
+                    </div>
                     <span className="stream-spec-meta">${vf.codec || 'Video (H.264 + AAC)'}</span>
-                    ${vf.sizeText && html`<span className="size-pill">${vf.sizeText}</span>`}
                   </div>
 
                   <a
                     href=${buildDirectDownloadHref(rowParams)}
                     className="table-dl-btn"
                     download
+                    aria-label=${`Download ${res}p MP4`}
                   >
-                    Download ${res}p MP4
+                    <${DownloadGlyph} />
+                    <span className="dl-label-desktop">Download ${res}p MP4</span>
+                    <span className="dl-label-mobile">MP4</span>
                   </a>
                 </div>
               `;
@@ -449,15 +472,17 @@
         `}
 
         ${showAudioSection && html`
-          <div className="stream-bento-list" style=${{ marginTop: showVideoSection ? '8px' : '14px' }}>
+          <div className="stream-bento-list" style=${{ marginTop: showVideoSection ? '8px' : '12px' }}>
             ${audioFormats.map(item => {
               const rowParams = { url: sourceUrl, title: mediaData.title, type: 'mp3', bitrate: item.bitrate };
               const rowKey = `mp3-${item.bitrate}`;
               return html`
                 <div key=${rowKey} className="stream-bento-row">
-                  <div className="stream-row-left">
-                    <span className="stream-format-name">MP3 ${item.label}</span>
-                    <span className="res-tag audio-tag">AUDIO</span>
+                  <div className="stream-row-info">
+                    <div className="stream-row-top">
+                      <span className="stream-format-name">MP3 ${item.label}</span>
+                      <span className="res-tag audio-tag">AUDIO</span>
+                    </div>
                     <span className="stream-spec-meta">${item.desc} / All Media Players</span>
                   </div>
 
@@ -465,8 +490,11 @@
                     href=${buildDirectDownloadHref(rowParams)}
                     className="table-dl-btn audio-dl-btn"
                     download
+                    aria-label=${`Download MP3 ${item.label}`}
                   >
-                    Download MP3
+                    <${DownloadGlyph} />
+                    <span className="dl-label-desktop">Download MP3</span>
+                    <span className="dl-label-mobile">MP3</span>
                   </a>
                 </div>
               `;
@@ -512,9 +540,19 @@
     const isHomeCentered = activeView === 'home' && !mediaData && !isLoading && !archive?.isActive;
     const isSearchKeyword = Boolean(urlInput.trim()) && !isLikelyUrl(urlInput);
 
+    // Dismisses virtual keyboards on mobile browsers after search submission or paste.
+    const dismissKeyboard = useCallback(() => {
+      inputRef.current?.blur();
+      if (document.activeElement && typeof document.activeElement.blur === 'function') {
+        document.activeElement.blur();
+      }
+    }, []);
+
     const executeQuery = useCallback((rawText, forceRefresh = false) => {
       const cleaned = (rawText || '').trim();
       if (!cleaned) return;
+
+      dismissKeyboard();
 
       if (isLikelyUrl(cleaned)) {
         archive?.reset();
@@ -525,7 +563,7 @@
       } else {
         inspectUrl(cleaned, forceRefresh);
       }
-    }, [archive, inspectUrl, clearInspectorState]);
+    }, [archive, inspectUrl, clearInspectorState, dismissKeyboard]);
 
     const resetAll = useCallback(() => {
       resetInspector();
@@ -617,6 +655,7 @@
         if (text && text.trim()) {
           setUrlInput(text.trim());
           executeQuery(text.trim());
+          setTimeout(dismissKeyboard, 0);
         } else {
           inputRef.current?.focus();
         }
@@ -635,6 +674,7 @@
       e.preventDefault();
       setUrlInput(nextValue);
       executeQuery(nextValue);
+      setTimeout(dismissKeyboard, 0);
     };
 
     const handleInputChange = e => {
@@ -647,11 +687,12 @@
 
       const inputType = e.nativeEvent?.inputType || '';
       const jumpedInLength = nextValue.length - prevLen >= 8;
-      if (
-        (inputType === 'insertFromPaste' || inputType === 'insertFromDrop' || jumpedInLength) &&
-        isLikelyUrl(trimmed)
-      ) {
+      if (inputType === 'insertFromPaste' || inputType === 'insertFromDrop') {
         executeQuery(trimmed);
+        setTimeout(dismissKeyboard, 0);
+      } else if (jumpedInLength && isLikelyUrl(trimmed)) {
+        executeQuery(trimmed);
+        setTimeout(dismissKeyboard, 0);
       }
     };
 
@@ -662,6 +703,7 @@
         return;
       }
       executeQuery(urlInput);
+      setTimeout(dismissKeyboard, 0);
     };
 
     const BrandHeader = () => html`
@@ -696,12 +738,13 @@
                   <input
                     ref=${inputRef}
                     type="text"
+                    enterKeyHint="search"
                     name="vd_stream_target_field"
                     className="omnibox-input"
                     value=${urlInput}
                     onPaste=${handleInputPaste}
                     onChange=${handleInputChange}
-                    placeholder="Paste a video link or search books, papers, movies, music, software..."
+                    placeholder="Search or Paste a video link"
                     autoComplete="off"
                     autoCorrect="off"
                     autoCapitalize="off"
