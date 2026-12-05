@@ -24,8 +24,10 @@ const sessionCache = new LruCache(300, 30 * 60 * 1000);
 const chunkProxyStore = new LruCache(500, 30 * 60 * 1000);
 const totalBytesCache = new LruCache(500, 30 * 60 * 1000);
 
-const STREAM_WINDOW_BYTES = 2 * 1024 * 1024;
-const PREFETCH_AHEAD = 2;
+const IS_RENDER = Boolean(process.env.RENDER);
+const FRONTEND_URL = String(process.env.FRONTEND_URL || 'https://openfetch.me').replace(/\/+$/, '');
+const STREAM_WINDOW_BYTES = IS_RENDER ? 1 * 1024 * 1024 : 2 * 1024 * 1024;
+const PREFETCH_AHEAD = IS_RENDER ? 1 : 2;
 
 let activeDownloads = 0;
 
@@ -34,6 +36,14 @@ function getEngineStats() {
     cachedSessions: sessionCache.size(),
     activeDownloads
   };
+}
+
+function buildApologyRedirect(req) {
+  const host = String(req?.headers?.host || '').toLowerCase();
+  if (host.startsWith('localhost:') || host.startsWith('127.0.0.1:')) {
+    return '/?apology=1';
+  }
+  return `${FRONTEND_URL}/?apology=1`;
 }
 
 async function inspectMediaUrl(rawUrl, forceRefresh = false) {
@@ -189,6 +199,7 @@ async function fetchRangeBuffer({ streamUrl, start, end, userAgent, referer, coo
 }
 
 async function prestageAudioTrackToFile({ audioUrl, knownSize, userAgent, referer, cookies }) {
+  const maxBytes = IS_RENDER ? 15 * 1024 * 1024 : 40 * 1024 * 1024;
   const { totalBytes } = await resolveUpstreamTotalBytes({
     streamUrl: audioUrl,
     knownSize,
@@ -197,7 +208,7 @@ async function prestageAudioTrackToFile({ audioUrl, knownSize, userAgent, refere
     cookies
   });
 
-  if (!totalBytes || totalBytes <= 0 || totalBytes > 40 * 1024 * 1024) {
+  if (!totalBytes || totalBytes <= 0 || totalBytes > maxBytes) {
     return null;
   }
 
@@ -217,7 +228,7 @@ async function prestageAudioTrackToFile({ audioUrl, knownSize, userAgent, refere
   }
 
   const buffers = new Array(parts.length);
-  const concurrency = 4;
+  const concurrency = IS_RENDER ? 2 : 4;
   let cursor = 0;
 
   async function worker() {
@@ -240,6 +251,90 @@ async function prestageAudioTrackToFile({ audioUrl, knownSize, userAgent, refere
   return tempAudioPath;
 }
 
+// Single-connection direct pipe with Range passthrough for fast, low-RAM streaming on Render.
+async function streamDirectPipeToResponse({
+  streamUrl,
+  userAgent,
+  referer,
+  cookies,
+  req,
+  res,
+  attachmentFilename = null,
+  mimeType = 'video/mp4',
+  isHead = false
+}) {
+  const isGoogleVideo = /googlevideo\.com/i.test(streamUrl);
+  const connectController = new AbortController();
+  const connectTimer = setTimeout(() => connectController.abort(), 15000);
+
+  try {
+    const headers = {
+      'User-Agent': userAgent || BROWSER_UA,
+      ...(!isGoogleVideo && referer ? { Referer: referer } : {}),
+      ...(!isGoogleVideo && cookies ? { Cookie: cookies } : {})
+    };
+    if (req.headers?.range) {
+      headers['Range'] = String(req.headers.range);
+    }
+
+    const upstream = await fetch(streamUrl, {
+      method: isHead ? 'HEAD' : 'GET',
+      headers,
+      redirect: 'follow',
+      signal: connectController.signal
+    });
+    clearTimeout(connectTimer);
+
+    const contentType = (upstream.headers.get('content-type') || '').toLowerCase();
+    if ((!upstream.ok && upstream.status !== 206) || contentType.includes('text/html')) {
+      try { upstream.body?.cancel?.(); } catch {}
+      return false;
+    }
+
+    if (upstream.status === 206) {
+      res.status(206);
+      const upstreamRange = upstream.headers.get('content-range');
+      if (upstreamRange) res.setHeader('Content-Range', upstreamRange);
+    }
+
+    if (attachmentFilename) {
+      res.setHeader(
+        'Content-Disposition',
+        `attachment; filename="${attachmentFilename}"; filename*=UTF-8''${encodeURIComponent(attachmentFilename)}`
+      );
+    }
+    res.setHeader('Content-Type', mimeType);
+    const acceptRanges = upstream.headers.get('accept-ranges');
+    if (acceptRanges) res.setHeader('Accept-Ranges', acceptRanges);
+    const exactLen = Number(upstream.headers.get('content-length') || 0);
+    if (exactLen > 0) {
+      res.setHeader('Content-Length', String(exactLen));
+    }
+    res.setHeader('Cache-Control', 'no-store');
+
+    if (isHead || !upstream.body) {
+      res.end();
+      return true;
+    }
+
+    res.flushHeaders();
+
+    const nodeStream = Readable.fromWeb(upstream.body);
+    nodeStream.on('error', () => {
+      if (!res.writableEnded) try { res.end(); } catch {}
+    });
+    res.on('close', () => {
+      try { nodeStream.destroy(); } catch {}
+    });
+
+    nodeStream.pipe(res);
+    return true;
+  } catch {
+    clearTimeout(connectTimer);
+    return false;
+  }
+}
+
 async function streamRangeWindowsToResponse({
   streamUrl,
   knownSize,
@@ -252,6 +347,24 @@ async function streamRangeWindowsToResponse({
   mimeType = 'video/mp4',
   isHead = false
 }) {
+  const isGoogleVideo = /googlevideo\.com/i.test(streamUrl);
+
+  // On Render, pipe non-YouTube progressive files directly to avoid RAM pressure and CDN rate limits.
+  if (IS_RENDER && !isGoogleVideo) {
+    const piped = await streamDirectPipeToResponse({
+      streamUrl,
+      userAgent,
+      referer,
+      cookies,
+      req,
+      res,
+      attachmentFilename,
+      mimeType,
+      isHead
+    });
+    if (piped) return true;
+  }
+
   let clientClosed = false;
   res.on('close', () => {
     clientClosed = true;
@@ -264,8 +377,6 @@ async function streamRangeWindowsToResponse({
     referer,
     cookies
   });
-
-  const isGoogleVideo = /googlevideo\.com/i.test(streamUrl);
 
   if (totalBytes > 0 && (supportsRanges || isGoogleVideo)) {
     let startByte = 0;
@@ -379,61 +490,17 @@ async function streamRangeWindowsToResponse({
     return true;
   }
 
-  const connectController = new AbortController();
-  const connectTimer = setTimeout(() => connectController.abort(), 15000);
-
-  try {
-    const upstream = await fetch(streamUrl, {
-      method: isHead ? 'HEAD' : 'GET',
-      headers: {
-        'User-Agent': userAgent || BROWSER_UA,
-        ...(!isGoogleVideo && referer ? { Referer: referer } : {}),
-        ...(!isGoogleVideo && cookies ? { Cookie: cookies } : {})
-      },
-      redirect: 'follow',
-      signal: connectController.signal
-    });
-    clearTimeout(connectTimer);
-
-    const contentType = (upstream.headers.get('content-type') || '').toLowerCase();
-    if (!upstream.ok || contentType.includes('text/html')) {
-      return false;
-    }
-
-    if (attachmentFilename) {
-      res.setHeader(
-        'Content-Disposition',
-        `attachment; filename="${attachmentFilename}"; filename*=UTF-8''${encodeURIComponent(attachmentFilename)}`
-      );
-    }
-    res.setHeader('Content-Type', mimeType);
-    const exactLen = Number(upstream.headers.get('content-length') || 0);
-    if (exactLen > 0) {
-      res.setHeader('Content-Length', String(exactLen));
-    }
-    res.setHeader('Cache-Control', 'no-store');
-
-    if (isHead || !upstream.body) {
-      res.end();
-      return true;
-    }
-
-    res.flushHeaders();
-
-    const nodeStream = Readable.fromWeb(upstream.body);
-    nodeStream.on('error', () => {
-      if (!res.writableEnded) try { res.end(); } catch {}
-    });
-    res.on('close', () => {
-      try { nodeStream.destroy(); } catch {}
-    });
-
-    nodeStream.pipe(res);
-    return true;
-  } catch {
-    clearTimeout(connectTimer);
-    return false;
-  }
+  return streamDirectPipeToResponse({
+    streamUrl,
+    userAgent,
+    referer,
+    cookies,
+    req,
+    res,
+    attachmentFilename,
+    mimeType,
+    isHead
+  });
 }
 
 async function handleInternalChunkProxy(req, res, isHead = false) {
@@ -549,7 +616,7 @@ async function streamMediaToResponse({ url, title, type = 'mp4', resolution = '7
 
   const session = sessionCache.get(url) || (await inspectMediaUrl(url));
   if (!session) {
-    return res.redirect('/?apology=1');
+    return res.redirect(buildApologyRedirect(req));
   }
 
   const targetResNum = Number(resolution) || 720;
@@ -565,7 +632,7 @@ async function streamMediaToResponse({ url, title, type = 'mp4', resolution = '7
     });
 
     if (!converted?.url) {
-      return res.redirect('/?apology=1');
+      return res.redirect(buildApologyRedirect(req));
     }
 
     const controller = new AbortController();
@@ -650,12 +717,18 @@ async function streamMediaToResponse({ url, title, type = 'mp4', resolution = '7
           });
 
       try {
-        const ffArgs = ['-loglevel', 'error'];
+        const ffArgs = [
+          '-loglevel', 'error',
+          '-probesize', '512000',
+          '-analyzeduration', '1000000'
+        ];
         if (isHlsAudio) {
           ffArgs.push(
             '-reconnect', '1',
             '-reconnect_streamed', '1',
             '-reconnect_delay_max', '5',
+            '-http_persistent', '1',
+            '-multiple_requests', '1',
             '-headers', ffmpegHeaders
           );
         }
@@ -728,16 +801,21 @@ async function streamMediaToResponse({ url, title, type = 'mp4', resolution = '7
         }
       };
 
+      // Copy AAC/M4A audio directly without CPU-heavy re-encoding when possible.
+      const isWebmAudio = /mime=audio(?:%2F|\/)webm|\.webm(\?|$)/i.test(session.bestAudioUrl);
+      const audioCodecArgs = isWebmAudio ? ['-c:a', 'aac', '-b:a', '128k'] : ['-c:a', 'copy'];
+
       try {
         const proc = spawn(ffmpegBin, [
           '-loglevel', 'error',
+          '-probesize', '512000',
+          '-analyzeduration', '1000000',
           '-i', proxiedVideoUrl,
           '-i', audioInput,
           '-map', '0:v:0',
           '-map', '1:a:0',
           '-c:v', 'copy',
-          '-c:a', 'aac',
-          '-b:a', '192k',
+          ...audioCodecArgs,
           '-frag_size', '131072',
           '-flush_packets', '1',
           '-f', 'mp4',
@@ -765,19 +843,29 @@ async function streamMediaToResponse({ url, title, type = 'mp4', resolution = '7
           });
 
       try {
-        const ffArgs = ['-loglevel', 'error'];
+        const ffArgs = [
+          '-loglevel', 'error',
+          '-probesize', '512000',
+          '-analyzeduration', '1000000'
+        ];
         if (isHls) {
           ffArgs.push(
             '-reconnect', '1',
             '-reconnect_streamed', '1',
             '-reconnect_delay_max', '5',
+            '-http_persistent', '1',
+            '-multiple_requests', '1',
             '-headers', ffmpegHeaders
           );
         }
         ffArgs.push(
           '-i', inputUrl,
-          '-c', 'copy',
-          '-bsf:a', 'aac_adtstoasc',
+          '-c', 'copy'
+        );
+        if (isHls) {
+          ffArgs.push('-bsf:a', 'aac_adtstoasc');
+        }
+        ffArgs.push(
           '-frag_size', '131072',
           '-flush_packets', '1',
           '-f', 'mp4',
@@ -808,9 +896,9 @@ async function streamMediaToResponse({ url, title, type = 'mp4', resolution = '7
       '--no-warnings',
       '--no-check-certificates',
       '--geo-bypass',
-      '--concurrent-fragments', '16',
+      '--concurrent-fragments', IS_RENDER ? '4' : '16',
       '--buffer-size', '64K',
-      '--http-chunk-size', '10M'
+      '--http-chunk-size', IS_RENDER ? '2M' : '10M'
     ];
 
     if (!isYouTube) {
@@ -839,7 +927,7 @@ async function streamMediaToResponse({ url, title, type = 'mp4', resolution = '7
   }
 
   if (!res.headersSent) {
-    res.redirect('/?apology=1');
+    res.redirect(buildApologyRedirect(req));
   }
 }
 
