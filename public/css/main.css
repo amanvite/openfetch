@@ -40,7 +40,6 @@ html, body {
   transition: padding 0.2s ease;
 }
 
-/* Position the home search bar in the upper third like Google */
 .app-container.home-centered {
   justify-content: flex-start;
   padding-top: clamp(72px, 16vh, 148px);
@@ -238,34 +237,6 @@ html, body {
   border: 1px solid var(--border-light);
   border-radius: 20px;
   box-shadow: 0 1px 4px rgba(32, 33, 36, 0.04);
-}
-
-.wake-notice {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  margin-bottom: 14px;
-  padding: 8px 12px;
-  border-radius: 12px;
-  background: var(--bg-subtle);
-  border: 1px solid var(--border-light);
-  color: var(--text-muted);
-  font-size: 0.8rem;
-  font-weight: 500;
-}
-
-.wake-dot {
-  width: 8px;
-  height: 8px;
-  border-radius: 50%;
-  background: var(--accent-blue);
-  flex-shrink: 0;
-  animation: wakePulse 1.2s ease-in-out infinite;
-}
-
-@keyframes wakePulse {
-  0%, 100% { opacity: 0.35; transform: scale(0.9); }
-  50% { opacity: 1; transform: scale(1.1); }
 }
 
 .skeleton-top {
@@ -719,7 +690,6 @@ html, body {
     padding: 0 8px 0 16px;
   }
 
-  /* 16px prevents automatic viewport zoom on mobile Safari when focusing input */
   .omnibox-input {
     font-size: 1rem;
   }
@@ -760,7 +730,13 @@ html, body {
     margin-top: 2px;
   }
 
-  .stream-select,
+  .stream-select {
+    flex: none;
+    width: 100%;
+    height: 44px;
+    font-size: 0.9rem;
+  }
+
   .btn-download-main {
     width: 100%;
     height: 44px;

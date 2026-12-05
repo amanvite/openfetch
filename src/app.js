@@ -24,7 +24,6 @@ function isAllowedOrigin(origin) {
     .filter(Boolean);
   if (extra.includes(origin)) return true;
 
-  // Restrict preview access strictly to OpenFetch deployments on Vercel.
   if (/^https:\/\/openfetch(?:-[a-z0-9-]+)?\.vercel\.app$/i.test(origin)) return true;
   return false;
 }
@@ -36,6 +35,7 @@ function apiCors(req, res, next) {
     res.setHeader('Vary', 'Origin');
     res.setHeader('Access-Control-Allow-Methods', 'GET, POST, HEAD, OPTIONS');
     res.setHeader('Access-Control-Allow-Headers', 'Content-Type');
+    res.setHeader('Access-Control-Max-Age', '86400');
   }
   if (req.method === 'OPTIONS') {
     return res.status(204).end();

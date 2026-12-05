@@ -1,5 +1,3 @@
-// Manages local ffmpeg-static lookup and standalone yt-dlp binary provisioning.
-
 const path = require('path');
 const fs = require('fs');
 const { spawn } = require('child_process');
@@ -19,7 +17,6 @@ const LOCAL_YTDLP_BIN = path.join(TEMP_DIR, BINARY_FILENAME);
 let resolvedYtDlpCmd = null;
 let ytdlpDownloadPromise = null;
 let resolvedFfmpegPath = null;
-let jsRuntimeFlagSupported = true;
 
 function getLocalFfmpegPath() {
   if (resolvedFfmpegPath) return resolvedFfmpegPath;
@@ -111,11 +108,16 @@ function initLocalBinaries() {
   ensureYtDlpBinary();
 }
 
-function spawnYtDlpProcess(cmd, fullArgs, timeoutMs) {
+async function runYtDlp(args, timeoutMs = 40000) {
+  const cmd = await ensureYtDlpBinary();
+  if (!cmd) throw new Error('yt-dlp binary unavailable');
+  const ffmpegBin = getLocalFfmpegPath();
+
   return new Promise((resolve, reject) => {
     let settled = false;
     let proc;
     try {
+      const fullArgs = ffmpegBin ? ['--ffmpeg-location', ffmpegBin, ...args] : args;
       proc = spawn(cmd, fullArgs);
     } catch (err) {
       return reject(err);
@@ -151,32 +153,6 @@ function spawnYtDlpProcess(cmd, fullArgs, timeoutMs) {
       }
     });
   });
-}
-
-async function runYtDlp(args, timeoutMs = 40000) {
-  const cmd = await ensureYtDlpBinary();
-  if (!cmd) throw new Error('yt-dlp binary unavailable');
-  const ffmpegBin = getLocalFfmpegPath();
-
-  const buildArgs = useJsRuntime => {
-    const prefix = [];
-    if (ffmpegBin) prefix.push('--ffmpeg-location', ffmpegBin);
-    if (useJsRuntime && process.execPath) {
-      prefix.push('--js-runtimes', `node:${process.execPath}`);
-    }
-    return [...prefix, ...args];
-  };
-
-  try {
-    return await spawnYtDlpProcess(cmd, buildArgs(jsRuntimeFlagSupported), timeoutMs);
-  } catch (err) {
-    // Older yt-dlp installations reject --js-runtimes; remember and retry cleanly without it.
-    if (jsRuntimeFlagSupported && /no such option:\s*--js-runtimes/i.test(err?.message || '')) {
-      jsRuntimeFlagSupported = false;
-      return spawnYtDlpProcess(cmd, buildArgs(false), timeoutMs);
-    }
-    throw err;
-  }
 }
 
 module.exports = {
