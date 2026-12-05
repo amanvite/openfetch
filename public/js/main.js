@@ -185,6 +185,8 @@
         );
 
         const data = await res.json().catch(() => null);
+        if (abortControllerRef.current !== controller) return false;
+
         const hasStreams =
           (Array.isArray(data?.videoFormats) && data.videoFormats.length > 0) ||
           (Array.isArray(data?.resolutions) && data.resolutions.length > 0);
@@ -202,13 +204,15 @@
         setMediaData(data);
         return true;
       } catch (err) {
-        if (err.name === 'AbortError') return false;
+        if (err.name === 'AbortError' || abortControllerRef.current !== controller) return false;
 
         let serverOnline = false;
         try {
           const ping = await fetch(`${API_BASE}/api/health`, { signal: AbortSignal.timeout(2500) });
           serverOnline = ping.ok;
         } catch {}
+
+        if (abortControllerRef.current !== controller) return false;
 
         if (!serverOnline) {
           setApologyText(
@@ -222,12 +226,15 @@
         setCanRetry(true);
         return false;
       } finally {
-        setIsLoading(false);
+        if (abortControllerRef.current === controller) {
+          setIsLoading(false);
+        }
       }
     }, []);
 
     const clearInspectorState = useCallback(() => {
       abortControllerRef.current?.abort();
+      abortControllerRef.current = null;
       setMediaData(null);
       setInspectedUrl('');
       setApologyText('');
@@ -542,6 +549,7 @@
     } = useMediaInspector();
 
     const inputRef = useRef(null);
+    const lastPasteRef = useRef({ text: '', time: 0 });
     const anyBusy = isLoading || Boolean(archive?.isSearching);
     const isHomeCentered = activeView === 'home' && !mediaData && !isLoading && !archive?.isActive;
     const isSearchKeyword = Boolean(urlInput.trim()) && !isLikelyUrl(urlInput);
@@ -612,12 +620,21 @@
       };
 
       const onWindowPaste = e => {
-        if (activeView !== 'home') return;
+        if (activeView !== 'home' || e.defaultPrevented) return;
+        const targetTag = e.target?.tagName;
         const activeTag = document.activeElement?.tagName;
-        if (activeTag === 'INPUT' || activeTag === 'TEXTAREA') return;
+        if (
+          targetTag === 'INPUT' ||
+          targetTag === 'TEXTAREA' ||
+          activeTag === 'INPUT' ||
+          activeTag === 'TEXTAREA'
+        ) {
+          return;
+        }
         const pasted = e.clipboardData?.getData('text')?.trim();
         if (!pasted) return;
         e.preventDefault();
+        lastPasteRef.current = { text: pasted, time: Date.now() };
         setUrlInput(pasted);
         executeQuery(pasted);
       };
@@ -663,8 +680,10 @@
       try {
         const text = await navigator.clipboard.readText();
         if (text && text.trim()) {
-          setUrlInput(text.trim());
-          executeQuery(text.trim());
+          const cleaned = text.trim();
+          lastPasteRef.current = { text: cleaned, time: Date.now() };
+          setUrlInput(cleaned);
+          executeQuery(cleaned);
           setTimeout(dismissKeyboard, 0);
         } else {
           inputRef.current?.focus();
@@ -682,6 +701,8 @@
       const end = el.selectionEnd ?? urlInput.length;
       const nextValue = (urlInput.slice(0, start) + pasted + urlInput.slice(end)).trim();
       e.preventDefault();
+      e.stopPropagation();
+      lastPasteRef.current = { text: nextValue, time: Date.now() };
       setUrlInput(nextValue);
       executeQuery(nextValue);
       setTimeout(dismissKeyboard, 0);
@@ -695,12 +716,18 @@
       const trimmed = nextValue.trim();
       if (!trimmed) return;
 
+      if (trimmed === lastPasteRef.current.text && Date.now() - lastPasteRef.current.time < 400) {
+        return;
+      }
+
       const inputType = e.nativeEvent?.inputType || '';
       const jumpedInLength = nextValue.length - prevLen >= 8;
       if (inputType === 'insertFromPaste' || inputType === 'insertFromDrop') {
+        lastPasteRef.current = { text: trimmed, time: Date.now() };
         executeQuery(trimmed);
         setTimeout(dismissKeyboard, 0);
       } else if (jumpedInLength && isLikelyUrl(trimmed)) {
+        lastPasteRef.current = { text: trimmed, time: Date.now() };
         executeQuery(trimmed);
         setTimeout(dismissKeyboard, 0);
       }
