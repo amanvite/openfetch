@@ -13,10 +13,12 @@ const BINARY_FILENAME =
     : 'yt-dlp_linux';
 
 const LOCAL_YTDLP_BIN = path.join(TEMP_DIR, BINARY_FILENAME);
+const UPDATE_INTERVAL_MS = 24 * 60 * 60 * 1000;
 
 let resolvedYtDlpCmd = null;
 let ytdlpDownloadPromise = null;
 let resolvedFfmpegPath = null;
+let updateSchedulerStarted = false;
 
 function getLocalFfmpegPath() {
   if (resolvedFfmpegPath) return resolvedFfmpegPath;
@@ -103,9 +105,28 @@ async function ensureYtDlpBinary() {
   return ytdlpDownloadPromise;
 }
 
+function updateYtDlpInBackground(cmd) {
+  try {
+    const proc = spawn(cmd, ['-U'], { stdio: 'ignore' });
+    const timer = setTimeout(() => {
+      try { proc.kill('SIGKILL'); } catch {}
+    }, 30000);
+    if (typeof timer.unref === 'function') timer.unref();
+    if (typeof proc.unref === 'function') proc.unref();
+    proc.on('error', () => clearTimeout(timer));
+    proc.on('close', () => clearTimeout(timer));
+  } catch {}
+}
+
 function initLocalBinaries() {
   getLocalFfmpegPath();
-  ensureYtDlpBinary();
+  ensureYtDlpBinary().then(cmd => {
+    if (!cmd || process.env.NODE_ENV !== 'production' || updateSchedulerStarted) return;
+    updateSchedulerStarted = true;
+    updateYtDlpInBackground(cmd);
+    const interval = setInterval(() => updateYtDlpInBackground(cmd), UPDATE_INTERVAL_MS);
+    if (typeof interval.unref === 'function') interval.unref();
+  });
 }
 
 async function runYtDlp(args, timeoutMs = 40000) {

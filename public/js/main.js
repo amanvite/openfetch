@@ -118,24 +118,52 @@
     }
   }
 
+  function waitWithSignal(ms, signal) {
+    return new Promise((resolve, reject) => {
+      if (signal?.aborted) {
+        reject(Object.assign(new Error('Aborted'), { name: 'AbortError' }));
+        return;
+      }
+      const timer = setTimeout(() => {
+        signal?.removeEventListener('abort', onAbort);
+        resolve();
+      }, ms);
+      const onAbort = () => {
+        clearTimeout(timer);
+        reject(Object.assign(new Error('Aborted'), { name: 'AbortError' }));
+      };
+      signal?.addEventListener('abort', onAbort, { once: true });
+    });
+  }
+
   async function postJsonWithRetry(endpoint, payload, signal) {
+    const retryDelays = [1200, 2500];
     let lastError = null;
-    for (let attempt = 0; attempt < 2; attempt++) {
+
+    for (let attempt = 0; attempt <= retryDelays.length; attempt++) {
       try {
-        return await fetch(endpoint, {
+        const res = await fetch(endpoint, {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify(payload),
           signal
         });
+
+        if ([502, 503, 504].includes(res.status) && attempt < retryDelays.length) {
+          await waitWithSignal(retryDelays[attempt], signal);
+          continue;
+        }
+
+        return res;
       } catch (err) {
         if (err.name === 'AbortError') throw err;
         lastError = err;
-        if (attempt === 0) {
-          await new Promise(r => setTimeout(r, 350));
+        if (attempt < retryDelays.length) {
+          await waitWithSignal(retryDelays[attempt], signal);
         }
       }
     }
+
     throw lastError;
   }
 
