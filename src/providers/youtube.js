@@ -6,6 +6,7 @@ const {
   decodeHtmlEntities
 } = require('../utils/format');
 
+const IS_RENDER = Boolean(process.env.RENDER);
 const CNV_ORIGINS = ['https://mp3yt.is', 'https://frame.y2meta-uk.com'];
 const YOUTUBE_VIDEO_REGEX =
   /^(?:https?:\/\/)?(?:www\.)?(?:m\.|music\.)?(?:youtu\.be\/|youtube\.com\/(?:(?:watch)?\?(?:.*&)?v(?:i)?=|(?:embed|v|vi|shorts|live)\/))([0-9A-Za-z_-]{11})/;
@@ -109,7 +110,113 @@ function formatSizeLabel(bytes, isEstimated = false) {
   return isEstimated ? `~${formatted}` : formatted;
 }
 
-async function fetchYouTubeWatchMeta(canonicalUrl) {
+function extractExactBytesFromPlayer(player) {
+  const exactBytesByRes = {};
+  if (!player?.streamingData) return exactBytesByRes;
+
+  const adaptive = Array.isArray(player.streamingData.adaptiveFormats)
+    ? player.streamingData.adaptiveFormats
+    : [];
+  const progressive = Array.isArray(player.streamingData.formats)
+    ? player.streamingData.formats
+    : [];
+
+  let bestAudioBytes = 0;
+  adaptive.forEach(fmt => {
+    const mime = String(fmt?.mimeType || '');
+    if (!mime.startsWith('audio/')) return;
+    const len = Number(fmt?.contentLength || 0);
+    if (len > 0 && (/audio\/mp4/i.test(mime) || bestAudioBytes === 0)) {
+      if (len > bestAudioBytes || /audio\/mp4/i.test(mime)) {
+        bestAudioBytes = len;
+      }
+    }
+  });
+
+  adaptive.forEach(fmt => {
+    const mime = String(fmt?.mimeType || '');
+    if (!mime.startsWith('video/')) return;
+    const isH264 = /avc1/i.test(mime);
+    const rawDim = fmt.height
+      ? fmt.width
+        ? Math.min(fmt.width, fmt.height)
+        : fmt.height
+      : 0;
+    const resKey = snapToStandardResolution(rawDim);
+    const len = Number(fmt?.contentLength || 0);
+    if (!resKey || len <= 0) return;
+
+    const total = bestAudioBytes > 0 ? len + bestAudioBytes : len;
+    if (!exactBytesByRes[resKey] || (isH264 && !exactBytesByRes[resKey].isH264)) {
+      exactBytesByRes[resKey] = { bytes: total, isH264 };
+    }
+  });
+
+  progressive.forEach(fmt => {
+    const rawDim = fmt.height
+      ? fmt.width
+        ? Math.min(fmt.width, fmt.height)
+        : fmt.height
+      : 0;
+    const resKey = snapToStandardResolution(rawDim);
+    const len = Number(fmt?.contentLength || 0);
+    if (resKey && len > 0 && !exactBytesByRes[resKey]) {
+      exactBytesByRes[resKey] = { bytes: len, isH264: true };
+    }
+  });
+
+  return exactBytesByRes;
+}
+
+async function fetchYouTubeInnerTubeMeta(videoId, timeoutMs) {
+  const clients = [
+    { clientName: 'WEB_EMBEDDED_PLAYER', clientVersion: '1.20250101.01.00' },
+    { clientName: 'ANDROID', clientVersion: '19.29.37', androidSdkVersion: 30 }
+  ];
+
+  for (const client of clients) {
+    try {
+      const res = await fetch('https://www.youtube.com/youtubei/v1/player?prettyPrint=false', {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          'User-Agent': BROWSER_UA,
+          'Origin': 'https://www.youtube.com',
+          'Referer': `https://www.youtube.com/watch?v=${videoId}`
+        },
+        body: JSON.stringify({
+          videoId,
+          context: {
+            client: {
+              hl: 'en',
+              gl: 'US',
+              ...client
+            }
+          }
+        }),
+        signal: AbortSignal.timeout(timeoutMs)
+      });
+
+      if (!res.ok) continue;
+      const player = await res.json().catch(() => null);
+      const durationSec = parseDurationSeconds(player?.videoDetails?.lengthSeconds);
+      const exactBytesByRes = extractExactBytesFromPlayer(player);
+
+      if (durationSec || Object.keys(exactBytesByRes).length > 0) {
+        return {
+          durationSec,
+          title: player?.videoDetails?.title || null,
+          author: player?.videoDetails?.author || null,
+          exactBytesByRes
+        };
+      }
+    } catch {}
+  }
+
+  return null;
+}
+
+async function fetchYouTubeWatchMeta(canonicalUrl, timeoutMs) {
   try {
     const res = await fetch(canonicalUrl, {
       headers: {
@@ -118,69 +225,19 @@ async function fetchYouTubeWatchMeta(canonicalUrl) {
         'Cookie': 'CONSENT=YES+cb.20230531-07-p0.en+FX+410'
       },
       redirect: 'follow',
-      signal: AbortSignal.timeout(4500)
+      signal: AbortSignal.timeout(timeoutMs)
     });
     if (!res.ok) return null;
 
     const html = await res.text();
     const player = extractBalancedJson(html, /ytInitialPlayerResponse\s*=\s*/);
 
-    let durationSec =
+    const durationSec =
       parseDurationSeconds(player?.videoDetails?.lengthSeconds) ||
       parseDurationSeconds(html.match(/"lengthSeconds"\s*:\s*"(\d+)"/)?.[1]) ||
       parseDurationSeconds(html.match(/<meta[^>]+itemprop=["']duration["'][^>]+content=["']([^"']+)["']/i)?.[1]);
 
-    const exactBytesByRes = {};
-    const adaptive = Array.isArray(player?.streamingData?.adaptiveFormats)
-      ? player.streamingData.adaptiveFormats
-      : [];
-    const progressive = Array.isArray(player?.streamingData?.formats)
-      ? player.streamingData.formats
-      : [];
-
-    let bestAudioBytes = 0;
-    adaptive.forEach(fmt => {
-      const mime = String(fmt?.mimeType || '');
-      if (!mime.startsWith('audio/')) return;
-      const len = Number(fmt?.contentLength || 0);
-      if (len > 0 && (/audio\/mp4/i.test(mime) || bestAudioBytes === 0)) {
-        if (len > bestAudioBytes || /audio\/mp4/i.test(mime)) {
-          bestAudioBytes = len;
-        }
-      }
-    });
-
-    adaptive.forEach(fmt => {
-      const mime = String(fmt?.mimeType || '');
-      if (!mime.startsWith('video/')) return;
-      const isH264 = /avc1/i.test(mime);
-      const rawDim = fmt.height
-        ? fmt.width
-          ? Math.min(fmt.width, fmt.height)
-          : fmt.height
-        : 0;
-      const resKey = snapToStandardResolution(rawDim);
-      const len = Number(fmt?.contentLength || 0);
-      if (!resKey || len <= 0) return;
-
-      const total = bestAudioBytes > 0 ? len + bestAudioBytes : len;
-      if (!exactBytesByRes[resKey] || (isH264 && !exactBytesByRes[resKey].isH264)) {
-        exactBytesByRes[resKey] = { bytes: total, isH264 };
-      }
-    });
-
-    progressive.forEach(fmt => {
-      const rawDim = fmt.height
-        ? fmt.width
-          ? Math.min(fmt.width, fmt.height)
-          : fmt.height
-        : 0;
-      const resKey = snapToStandardResolution(rawDim);
-      const len = Number(fmt?.contentLength || 0);
-      if (resKey && len > 0 && !exactBytesByRes[resKey]) {
-        exactBytesByRes[resKey] = { bytes: len, isH264: true };
-      }
-    });
+    const exactBytesByRes = extractExactBytesFromPlayer(player);
 
     return {
       durationSec,
@@ -193,13 +250,62 @@ async function fetchYouTubeWatchMeta(canonicalUrl) {
   }
 }
 
+async function fetchYouTubeEmbedDuration(videoId, timeoutMs) {
+  try {
+    const res = await fetch(`https://www.youtube.com/embed/${videoId}`, {
+      headers: {
+        'User-Agent': BROWSER_UA,
+        'Accept-Language': 'en-US,en;q=0.9'
+      },
+      redirect: 'follow',
+      signal: AbortSignal.timeout(timeoutMs)
+    });
+    if (!res.ok) return null;
+    const html = await res.text();
+    const raw =
+      html.match(/"video_duration"\s*:\s*"?(\d+)"?/)?.[1] ||
+      html.match(/"length_seconds"\s*:\s*"?(\d+)"?/)?.[1] ||
+      html.match(/"lengthSeconds"\s*:\s*"?(\d+)"?/)?.[1];
+    return parseDurationSeconds(raw);
+  } catch {
+    return null;
+  }
+}
+
+async function fetchYouTubeMetadata(videoId, canonicalUrl) {
+  const timeoutMs = IS_RENDER ? 6500 : 4500;
+  const [innerTube, watch] = await Promise.all([
+    fetchYouTubeInnerTubeMeta(videoId, timeoutMs),
+    fetchYouTubeWatchMeta(canonicalUrl, timeoutMs)
+  ]);
+
+  const exactBytesByRes = { ...(watch?.exactBytesByRes || {}) };
+  Object.entries(innerTube?.exactBytesByRes || {}).forEach(([k, entry]) => {
+    if (!exactBytesByRes[k] || (entry.isH264 && !exactBytesByRes[k].isH264)) {
+      exactBytesByRes[k] = entry;
+    }
+  });
+
+  let durationSec = innerTube?.durationSec || watch?.durationSec || null;
+  if (!durationSec) {
+    durationSec = await fetchYouTubeEmbedDuration(videoId, IS_RENDER ? 4500 : 3000);
+  }
+
+  return {
+    durationSec,
+    title: innerTube?.title || watch?.title || null,
+    author: innerTube?.author || watch?.author || null,
+    exactBytesByRes
+  };
+}
+
 async function resolveYouTubeViaCnvCx(targetUrl) {
   const videoId = extractYouTubeVideoId(targetUrl);
   if (!videoId) return null;
 
   const canonicalUrl = `https://www.youtube.com/watch?v=${videoId}`;
   const resolutions = [1080, 720, 480, 360];
-  const watchMetaPromise = fetchYouTubeWatchMeta(canonicalUrl);
+  const watchMetaPromise = fetchYouTubeMetadata(videoId, canonicalUrl);
 
   let meta = null;
   let matchedOrigin = CNV_ORIGINS[0];
@@ -271,6 +377,8 @@ async function resolveYouTubeViaCnvCx(targetUrl) {
   const watchMeta = await watchMetaPromise;
   const durationSec =
     parseDurationSeconds(meta.videoTime) ||
+    parseDurationSeconds(meta.duration) ||
+    parseDurationSeconds(meta.lengthSeconds) ||
     watchMeta?.durationSec ||
     null;
 
