@@ -413,7 +413,7 @@
                 ${audioFormats.map(
                   af => html`
                     <option key=${`mp3:${af.bitrate}`} value=${`mp3:${af.bitrate}`}>
-                      MP3 Audio (${af.label})
+                      MP3 ${af.label} ${af.sizeText ? `(${af.sizeText})` : '(Audio)'}
                     </option>
                   `
                 )}
@@ -523,6 +523,7 @@
                     <div className="stream-row-top">
                       <span className="stream-format-name">MP3 ${item.label}</span>
                       <span className="res-tag audio-tag">AUDIO</span>
+                      ${item.sizeText && html`<span className="size-pill">${item.sizeText}</span>`}
                     </div>
                     <span className="stream-spec-meta">${item.desc} / All Media Players</span>
                   </div>
