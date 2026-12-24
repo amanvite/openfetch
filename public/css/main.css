@@ -99,7 +99,7 @@ html, body {
   gap: 6px;
   width: 100%;
   height: 52px;
-  padding: 0 10px 0 20px;
+  padding: 0 7px 0 20px;
   background: var(--bg-page);
   border: 1px solid var(--border-input);
   border-radius: 9999px;
@@ -133,8 +133,8 @@ html, body {
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  width: 34px;
-  height: 34px;
+  width: 32px;
+  height: 32px;
   border: none;
   border-radius: 50%;
   background: transparent;
@@ -151,15 +151,62 @@ html, body {
   color: var(--text-primary);
 }
 
+.omnibox-search-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 38px;
+  height: 38px;
+  padding: 0;
+  border-radius: 50%;
+  border: 1px solid #e2ecfd;
+  background: #f5f8ff;
+  color: #4285f4;
+  cursor: pointer;
+  flex-shrink: 0;
+  transition: background 0.16s ease, border-color 0.16s ease, color 0.16s ease, transform 0.1s ease;
+}
+
+.omnibox-search-btn svg {
+  width: 17px;
+  height: 17px;
+  display: block;
+}
+
+.google-omnibox:focus-within .omnibox-search-btn {
+  background: #eef4fe;
+  border-color: #d2e3fc;
+  color: var(--accent-blue);
+}
+
+.omnibox-search-btn:hover:not(:disabled) {
+  background: var(--accent-blue-soft);
+  border-color: #c2dafc;
+  color: var(--accent-blue);
+}
+
+.omnibox-search-btn:active:not(:disabled) {
+  transform: scale(0.95);
+}
+
+.omnibox-search-btn:focus-visible {
+  outline: none;
+  border-color: var(--accent-blue);
+  box-shadow: 0 0 0 3px rgba(26, 115, 232, 0.16);
+}
+
+.omnibox-search-btn:disabled {
+  cursor: default;
+}
+
 .omnibox-spinner {
-  width: 18px;
-  height: 18px;
-  border: 2px solid var(--accent-blue-soft);
+  width: 16px;
+  height: 16px;
+  border: 2px solid rgba(26, 115, 232, 0.2);
   border-top-color: var(--accent-blue);
   border-radius: 50%;
   animation: spinRing 0.7s linear infinite;
   flex-shrink: 0;
-  margin-right: 4px;
 }
 
 @keyframes spinRing {
@@ -668,11 +715,21 @@ html, body {
 
   .google-omnibox {
     height: 48px;
-    padding: 0 8px 0 16px;
+    padding: 0 6px 0 16px;
   }
 
   .omnibox-input {
     font-size: 1rem;
+  }
+
+  .omnibox-search-btn {
+    width: 36px;
+    height: 36px;
+  }
+
+  .omnibox-search-btn svg {
+    width: 16px;
+    height: 16px;
   }
 
   .inspector-card,

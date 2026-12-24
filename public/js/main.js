@@ -61,9 +61,9 @@
   }
 
   const SearchGlyph = () => html`
-    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
-      <circle cx="11" cy="11" r="8"></circle>
-      <line x1="21" y1="21" x2="16.65" y2="16.65"></line>
+    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.3" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+      <circle cx="11" cy="11" r="7.5"></circle>
+      <line x1="20.5" y1="20.5" x2="16.4" y2="16.4"></line>
     </svg>
   `;
 
@@ -580,7 +580,6 @@
     const lastPasteRef = useRef({ text: '', time: 0 });
     const anyBusy = isLoading || Boolean(archive?.isSearching);
     const isHomeCentered = activeView === 'home' && !mediaData && !isLoading && !archive?.isActive;
-    const isSearchKeyword = Boolean(urlInput.trim()) && !isLikelyUrl(urlInput);
 
     useEffect(() => {
       if (!API_BASE) return;
@@ -800,14 +799,12 @@
                     autoCapitalize="off"
                     spellCheck="false"
                   />
-                  ${anyBusy && html`
-                    <span className="omnibox-spinner" aria-label="Loading"></span>
-                  `}
                   ${urlInput && html`
                     <button
                       type="button"
                       className="omnibox-clear-btn"
                       title="Clear"
+                      aria-label="Clear input"
                       onClick=${() => {
                         resetAll();
                         inputRef.current?.focus();
@@ -816,16 +813,17 @@
                       ×
                     </button>
                   `}
-                  ${isSearchKeyword && !anyBusy && html`
-                    <button
-                      type="submit"
-                      className="of-archive-inline-submit"
-                      title="Search public repositories"
-                      aria-label="Search public repositories"
-                    >
-                      <${SearchGlyph} />
-                    </button>
-                  `}
+                  <button
+                    type="submit"
+                    className="omnibox-search-btn"
+                    disabled=${anyBusy}
+                    title="Search or fetch link"
+                    aria-label="Search or fetch link"
+                  >
+                    ${anyBusy
+                      ? html`<span className="omnibox-spinner" aria-label="Loading"></span>`
+                      : html`<${SearchGlyph} />`}
+                  </button>
                 </form>
 
                 ${archiveMod && archive && html`
