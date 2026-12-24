@@ -12,6 +12,102 @@ function isPreviewOrJunkUrl(candidateUrl) {
   );
 }
 
+async function probeStreamSize(
+  streamUrl,
+  { userAgent = BROWSER_UA, referer = '', cookies = '', timeoutMs = 1800 } = {}
+) {
+  if (!streamUrl || !/^https?:\/\//i.test(streamUrl) || /\.m3u8(\?|$)/i.test(streamUrl)) {
+    return null;
+  }
+
+  try {
+    const parsed = new URL(streamUrl);
+    const clen = Number(parsed.searchParams.get('clen') || 0);
+    if (clen >= 10000) return clen;
+  } catch {}
+
+  const isGoogleVideo = /googlevideo\.com/i.test(streamUrl);
+  const baseHeaders = {
+    'User-Agent': userAgent || BROWSER_UA,
+    ...(!isGoogleVideo && referer ? { Referer: referer } : {}),
+    ...(!isGoogleVideo && cookies ? { Cookie: cookies } : {})
+  };
+
+  try {
+    const headRes = await fetch(streamUrl, {
+      method: 'HEAD',
+      headers: baseHeaders,
+      redirect: 'follow',
+      signal: AbortSignal.timeout(timeoutMs)
+    });
+    const ct = (headRes.headers.get('content-type') || '').toLowerCase();
+    if (
+      headRes.ok &&
+      !ct.includes('text/html') &&
+      !ct.includes('text/plain') &&
+      !ct.includes('application/json')
+    ) {
+      const len = Number(headRes.headers.get('content-length') || 0);
+      if (len >= 10000) return len;
+    }
+  } catch {}
+
+  try {
+    const rangeRes = await fetch(streamUrl, {
+      method: 'GET',
+      headers: { ...baseHeaders, Range: 'bytes=0-0' },
+      redirect: 'follow',
+      signal: AbortSignal.timeout(timeoutMs)
+    });
+    const ct = (rangeRes.headers.get('content-type') || '').toLowerCase();
+    const contentRange = rangeRes.headers.get('content-range') || '';
+    const contentLen = Number(rangeRes.headers.get('content-length') || 0);
+    try { rangeRes.body?.cancel?.(); } catch {}
+
+    if (
+      (rangeRes.ok || rangeRes.status === 206) &&
+      !ct.includes('text/html') &&
+      !ct.includes('text/plain') &&
+      !ct.includes('application/json')
+    ) {
+      const match = contentRange.match(/\/(\d+)/);
+      const total = match ? Number(match[1]) : contentLen;
+      if (total >= 10000) return total;
+    }
+  } catch {}
+
+  return null;
+}
+
+async function measureHlsDuration(variantUrl, refererUrl, cookieHeader, timeoutMs = 2000) {
+  if (!variantUrl || !/^https?:\/\//i.test(variantUrl)) return null;
+  try {
+    const res = await fetch(variantUrl, {
+      headers: {
+        'User-Agent': BROWSER_UA,
+        ...(refererUrl ? { Referer: refererUrl } : {}),
+        ...(cookieHeader ? { Cookie: cookieHeader } : {})
+      },
+      redirect: 'follow',
+      signal: AbortSignal.timeout(timeoutMs)
+    });
+    if (!res.ok) return null;
+    const text = await res.text();
+    if (!text.includes('#EXTINF:')) return null;
+
+    let total = 0;
+    const regex = /#EXTINF:\s*([\d.]+)/gi;
+    let match;
+    while ((match = regex.exec(text)) !== null) {
+      const sec = parseFloat(match[1]);
+      if (Number.isFinite(sec) && sec > 0) total += sec;
+    }
+    return total > 0 ? Math.round(total) : null;
+  } catch {
+    return null;
+  }
+}
+
 async function parseHlsMasterManifest(m3u8Url, refererUrl, cookieHeader) {
   const variants = {};
   try {
@@ -34,7 +130,8 @@ async function parseHlsMasterManifest(m3u8Url, refererUrl, cookieHeader) {
       if (line.startsWith('#EXT-X-STREAM-INF:')) {
         const resMatch = line.match(/RESOLUTION=(\d+)x(\d+)/i);
         const nameMatch = line.match(/NAME="?(2160|1440|1080|720|480|360|240|144)p?"?/i);
-        const bwMatch = line.match(/BANDWIDTH=(\d+)/i);
+        const avgBwMatch = line.match(/AVERAGE-BANDWIDTH=(\d+)/i);
+        const bwMatch = line.match(/(?:^|[:,])BANDWIDTH=(\d+)/i);
 
         let height = null;
         if (resMatch) {
@@ -56,9 +153,14 @@ async function parseHlsMasterManifest(m3u8Url, refererUrl, cookieHeader) {
         if (height && nextUri) {
           const absVariantUrl = resolveAbsoluteUrl(nextUri, res.url || m3u8Url);
           if (absVariantUrl && !variants[height]) {
+            const bandwidth = avgBwMatch
+              ? parseInt(avgBwMatch[1], 10)
+              : bwMatch
+              ? parseInt(bwMatch[1], 10)
+              : null;
             variants[height] = {
               url: absVariantUrl,
-              bandwidth: bwMatch ? parseInt(bwMatch[1], 10) : null
+              bandwidth
             };
           }
         }
@@ -123,6 +225,8 @@ function buildStreamsByRes(verifiedDirectMap = {}, hlsVariantsByRes = {}, unique
 
 module.exports = {
   isPreviewOrJunkUrl,
+  probeStreamSize,
+  measureHlsDuration,
   parseHlsMasterManifest,
   buildStreamsByRes
 };

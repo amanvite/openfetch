@@ -18,10 +18,39 @@ const {
 const { resolveAbsoluteUrl } = require('../utils/url');
 const {
   isPreviewOrJunkUrl,
+  probeStreamSize,
+  measureHlsDuration,
   parseHlsMasterManifest,
   buildStreamsByRes
 } = require('./stream-utils');
 const { inspectViaYtDlp } = require('./ytdlp');
+
+function parseDurationValue(raw) {
+  if (raw === null || raw === undefined) return null;
+  if (typeof raw === 'number' && Number.isFinite(raw) && raw > 0) return Math.round(raw);
+  const str = String(raw).trim();
+  if (!str) return null;
+  if (/^\d+(?:\.\d+)?$/.test(str)) {
+    const sec = Math.round(parseFloat(str));
+    return sec > 0 ? sec : null;
+  }
+  const isoMatch = str.match(/PT(?:(\d+)H)?(?:(\d+)M)?(?:(\d+)S)?/i);
+  if (isoMatch && (isoMatch[1] || isoMatch[2] || isoMatch[3])) {
+    const total =
+      Number(isoMatch[1] || 0) * 3600 +
+      Number(isoMatch[2] || 0) * 60 +
+      Number(isoMatch[3] || 0);
+    return total > 0 ? total : null;
+  }
+  const clockMatch = str.match(/^(\d{1,2}):(\d{2})(?::(\d{2}))?$/);
+  if (clockMatch) {
+    const total = clockMatch[3]
+      ? Number(clockMatch[1]) * 3600 + Number(clockMatch[2]) * 60 + Number(clockMatch[3])
+      : Number(clockMatch[1]) * 60 + Number(clockMatch[2]);
+    return total > 0 ? total : null;
+  }
+  return null;
+}
 
 function extractBalancedJsonObject(rawText, markerPattern) {
   if (!rawText) return null;
@@ -726,9 +755,17 @@ async function verifyAndMeasureDirectStreams(directStreams, refererUrl, cookieHe
           signal: AbortSignal.timeout(4500)
         });
 
-        if (!probe.ok) {
+        if (!probe.ok && probe.status !== 206) {
           if (isTrusted && (probe.status === 403 || probe.status === 405)) {
-            verified[numRes] = { url: streamUrl, filesize: null };
+            const fallbackSize = await probeStreamSize(streamUrl, {
+              referer: refererUrl,
+              cookies: cookieHeader,
+              timeoutMs: 1800
+            });
+            verified[numRes] = {
+              url: streamUrl,
+              filesize: fallbackSize && fallbackSize >= MIN_VALID_VIDEO_BYTES ? fallbackSize : null
+            };
           }
           return;
         }
@@ -736,7 +773,7 @@ async function verifyAndMeasureDirectStreams(directStreams, refererUrl, cookieHe
         const contentType = (probe.headers.get('content-type') || '').toLowerCase();
         const contentRange = probe.headers.get('content-range') || '';
         const totalMatch = contentRange.match(/\/(\d+)/);
-        const totalBytes = totalMatch
+        let totalBytes = totalMatch
           ? Number(totalMatch[1])
           : Number(probe.headers.get('content-length') || 0);
 
@@ -749,6 +786,17 @@ async function verifyAndMeasureDirectStreams(directStreams, refererUrl, cookieHe
           (totalBytes > 0 && totalBytes < MIN_VALID_VIDEO_BYTES)
         ) {
           return;
+        }
+
+        if (!totalBytes) {
+          const headSize = await probeStreamSize(streamUrl, {
+            referer: refererUrl,
+            cookies: cookieHeader,
+            timeoutMs: 1500
+          });
+          if (headSize && headSize >= MIN_VALID_VIDEO_BYTES) {
+            totalBytes = headSize;
+          }
         }
 
         verified[numRes] = {
@@ -838,20 +886,22 @@ async function scrapePageDeep(targetUrl) {
       humanizeUrlSlug(finalPageUrl)
   ).replace(/\s*\(\d+\)\s*$/, '').trim();
 
-  const durMeta =
-    getMeta('video:duration') ||
-    getMeta('og:video:duration') ||
-    (firstLd?.duration ? String(firstLd.duration).match(/PT(?:(\d+)H)?(?:(\d+)M)?(?:(\d+)S)?/i) : null) ||
-    html.match(/"duration"\s*:\s*"?PT(?:(\d+)H)?(?:(\d+)M)?(?:(\d+)S)?"?/i);
+  const durationCandidates = [
+    getMeta('video:duration'),
+    getMeta('og:video:duration'),
+    firstLd?.duration,
+    html.match(/"duration"\s*:\s*"?(PT(?:\d+H)?(?:\d+M)?(?:\d+S)?)"?/i)?.[1],
+    html.match(/(?:"duration"|video_duration|duration_sec)\s*[:=]\s*["']?(\d{1,6}(?:\.\d+)?)["']?/i)?.[1],
+    html.match(/"duration"\s*:\s*"(\d{1,2}:\d{2}(?::\d{2})?)"/i)?.[1]
+  ];
 
   let durationSec = null;
-  if (typeof durMeta === 'string' && /^\d+$/.test(durMeta)) {
-    durationSec = Number(durMeta);
-  } else if (Array.isArray(durMeta)) {
-    durationSec =
-      Number(durMeta[1] || 0) * 3600 +
-      Number(durMeta[2] || 0) * 60 +
-      Number(durMeta[3] || 0);
+  for (const candidate of durationCandidates) {
+    const sec = parseDurationValue(candidate);
+    if (sec) {
+      durationSec = sec;
+      break;
+    }
   }
 
   const kvsThumbMatch = html.match(/preview_url\s*:\s*['"]([^'"]+)['"]/i);
@@ -964,6 +1014,13 @@ async function scrapePageDeep(targetUrl) {
     hlsVariantsByRes[720] = { url: uniqueHls[0], bandwidth: null };
   }
 
+  if (!durationSec) {
+    const firstHlsVariant = Object.values(hlsVariantsByRes)[0];
+    if (firstHlsVariant?.url) {
+      durationSec = await measureHlsDuration(firstHlsVariant.url, finalPageUrl, cookieHeader);
+    }
+  }
+
   const allRealResolutions = [
     ...new Set([
       ...Object.keys(verifiedDirectMap).map(Number),
@@ -976,15 +1033,20 @@ async function scrapePageDeep(targetUrl) {
   const videoFormats = allRealResolutions.map(res => {
     const directInfo = verifiedDirectMap[res];
     const hlsInfo = hlsVariantsByRes[res];
+    const exactBytes = directInfo?.filesize || null;
     const estBytes =
-      directInfo?.filesize ||
-      (hlsInfo?.bandwidth && durationSec ? Math.round((hlsInfo.bandwidth / 8) * durationSec) : null);
+      !exactBytes && hlsInfo?.bandwidth && durationSec
+        ? Math.round((hlsInfo.bandwidth / 8) * durationSec)
+        : null;
+    const sizeBytes = exactBytes || estBytes || null;
+    const formatted = formatBytes(sizeBytes);
 
     return {
       resolution: res,
       ext: 'mp4',
       codec: 'Video (H.264 + AAC)',
-      sizeText: formatBytes(estBytes)
+      sizeBytes,
+      sizeText: formatted ? (exactBytes ? formatted : `~${formatted}`) : null
     };
   });
 
@@ -994,7 +1056,15 @@ async function scrapePageDeep(targetUrl) {
           { bitrate: 320, label: '320 kbps', desc: 'MP3 High Bitrate Audio' },
           { bitrate: 192, label: '192 kbps', desc: 'MP3 Standard Stereo Audio' },
           { bitrate: 128, label: '128 kbps', desc: 'MP3 Compact Audio' }
-        ]
+        ].map(item => {
+          const estBytes = durationSec ? Math.round(((item.bitrate * 1000) / 8) * durationSec) : null;
+          const formatted = formatBytes(estBytes);
+          return {
+            ...item,
+            sizeBytes: estBytes,
+            sizeText: formatted ? `~${formatted}` : null
+          };
+        })
       : [];
 
   const streamsByRes = buildStreamsByRes(verifiedDirectMap, hlsVariantsByRes, uniqueHls);

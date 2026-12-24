@@ -11,7 +11,17 @@ const {
   humanizeUrlSlug
 } = require('../utils/format');
 const { runYtDlp } = require('../services/binaries.service');
-const { isPreviewOrJunkUrl } = require('./stream-utils');
+const {
+  isPreviewOrJunkUrl,
+  probeStreamSize,
+  measureHlsDuration
+} = require('./stream-utils');
+
+function formatSizeLabel(bytes, isEstimated = false) {
+  const formatted = formatBytes(bytes);
+  if (!formatted) return null;
+  return isEstimated ? `~${formatted}` : formatted;
+}
 
 async function inspectViaYtDlp(targetUrl) {
   const parsed = new URL(targetUrl);
@@ -40,12 +50,14 @@ async function inspectViaYtDlp(targetUrl) {
   const rawJson = await runYtDlp(ytArgs, 40000);
   const info = JSON.parse(rawJson);
 
-  const durationSec = Number(info.duration) || null;
+  let durationSec = Number(info.duration) || null;
   const resolutionMap = new Map();
+  const bitrateByRes = new Map();
   const audioBitratesSet = new Set();
   const streamsByRes = {};
   let bestAudioUrl = null;
   let bestAudioSize = null;
+  let bestAudioSizeEstimated = false;
   let bestAudioUa = BROWSER_UA;
   let bestAudioScore = -1;
 
@@ -65,7 +77,14 @@ async function inspectViaYtDlp(targetUrl) {
         if (score > bestAudioScore) {
           bestAudioScore = score;
           bestAudioUrl = f.url;
-          bestAudioSize = f.filesize || f.filesize_approx || null;
+          const exactAudio = f.filesize || null;
+          const approxAudio =
+            f.filesize_approx ||
+            ((f.abr || f.tbr) && durationSec
+              ? Math.round((((f.abr || f.tbr) * 1000) / 8) * durationSec)
+              : null);
+          bestAudioSize = exactAudio || approxAudio || null;
+          bestAudioSizeEstimated = !exactAudio && Boolean(approxAudio);
           bestAudioUa =
             f.http_headers?.['User-Agent'] ||
             f.http_headers?.['user-agent'] ||
@@ -98,29 +117,44 @@ async function inspectViaYtDlp(targetUrl) {
         : 720;
 
       const res = snapToStandardResolution(rawDim) || 720;
-      const rawVideoBytes =
-        f.filesize ||
+      const formatBitrate = f.tbr || f.vbr || null;
+      if (formatBitrate && !bitrateByRes.has(res)) {
+        bitrateByRes.set(res, formatBitrate);
+      }
+
+      const exactVideoBytes = f.filesize || null;
+      const approxVideoBytes =
         f.filesize_approx ||
-        (f.tbr && durationSec ? Math.round(((f.tbr * 1000) / 8) * durationSec) : null);
+        (formatBitrate && durationSec ? Math.round(((formatBitrate * 1000) / 8) * durationSec) : null);
+      const rawVideoBytes = exactVideoBytes || approxVideoBytes || null;
 
       const combinedBytes =
         rawVideoBytes && !hasAudio && bestAudioSize
           ? rawVideoBytes + bestAudioSize
           : rawVideoBytes;
 
+      const isEstimated = !exactVideoBytes || (!hasAudio && bestAudioSizeEstimated);
+
       if (combinedBytes && combinedBytes > 0 && combinedBytes < MIN_VALID_VIDEO_BYTES) return;
 
       const isH264 = /^avc1|h264/i.test(f.vcodec || '');
       const existing = resolutionMap.get(res);
 
-      if (!existing || (isH264 && !existing.isH264) || (isH264 === existing.isH264 && combinedBytes && !existing.sizeBytes)) {
+      if (
+        !existing ||
+        (isH264 && !existing.isH264) ||
+        (isH264 === existing.isH264 && combinedBytes && !existing.sizeBytes)
+      ) {
+        const chosenBytes = combinedBytes || existing?.sizeBytes || null;
+        const chosenEstimated = combinedBytes ? isEstimated : Boolean(existing?.isEstimated);
         resolutionMap.set(res, {
           resolution: res,
           ext: 'mp4',
           isH264,
+          isEstimated: chosenEstimated,
           codec: 'Video (H.264 + AAC)',
-          sizeBytes: combinedBytes,
-          sizeText: formatBytes(combinedBytes)
+          sizeBytes: chosenBytes,
+          sizeText: formatSizeLabel(chosenBytes, chosenEstimated)
         });
       }
 
@@ -159,15 +193,24 @@ async function inspectViaYtDlp(targetUrl) {
   });
 
   if (resolutionMap.size === 0 && info.url && !isPreviewOrJunkUrl(info.url)) {
-    const sizeBytes = info.filesize || info.filesize_approx || null;
+    const exactBytes = info.filesize || null;
+    const approxBytes =
+      info.filesize_approx ||
+      ((info.tbr || info.vbr) && durationSec
+        ? Math.round((((info.tbr || info.vbr) * 1000) / 8) * durationSec)
+        : null);
+    const sizeBytes = exactBytes || approxBytes || null;
+
     if (!sizeBytes || sizeBytes >= MIN_VALID_VIDEO_BYTES) {
       const res = snapToStandardResolution(info.height) || 720;
       const topUa = info.http_headers?.['User-Agent'] || BROWSER_UA;
       resolutionMap.set(res, {
         resolution: res,
         ext: 'mp4',
+        isEstimated: !exactBytes && Boolean(approxBytes),
         codec: 'Video (H.264 + AAC)',
-        sizeText: formatBytes(sizeBytes)
+        sizeBytes,
+        sizeText: formatSizeLabel(sizeBytes, !exactBytes && Boolean(approxBytes))
       });
       const isM3u8 = /\.m3u8(\?|$)/i.test(info.url);
       streamsByRes[res] = {
@@ -184,6 +227,97 @@ async function inspectViaYtDlp(targetUrl) {
   const videoFormats = Array.from(resolutionMap.values()).sort((a, b) => b.resolution - a.resolution);
   if (videoFormats.length === 0) return null;
 
+  const finalPageUrl = info.webpage_url || targetUrl;
+  const unsizedFormats = videoFormats.filter(v => !v.sizeBytes).slice(0, 6);
+
+  if (unsizedFormats.length > 0) {
+    const needsDashAudioProbe =
+      Boolean(bestAudioUrl && !bestAudioSize) &&
+      unsizedFormats.some(v => {
+        const s = streamsByRes[v.resolution];
+        return Boolean(s?.videoUrl && !s?.progressiveUrl);
+      });
+
+    const probeTasks = [];
+
+    if (needsDashAudioProbe) {
+      probeTasks.push(
+        probeStreamSize(bestAudioUrl, {
+          userAgent: bestAudioUa,
+          referer: finalPageUrl,
+          cookies: DEFAULT_AGE_COOKIES
+        }).then(audioBytes => {
+          if (audioBytes) {
+            bestAudioSize = audioBytes;
+            bestAudioSizeEstimated = false;
+          }
+        })
+      );
+    }
+
+    const probedVideoSizes = new Map();
+    unsizedFormats.forEach(vf => {
+      const s = streamsByRes[vf.resolution];
+      const probeUrl = s?.progressiveUrl || s?.videoUrl;
+      if (!probeUrl) return;
+
+      probeTasks.push(
+        probeStreamSize(probeUrl, {
+          userAgent: s.userAgent || BROWSER_UA,
+          referer: finalPageUrl,
+          cookies: DEFAULT_AGE_COOKIES
+        }).then(bytes => {
+          if (bytes) {
+            probedVideoSizes.set(vf.resolution, bytes);
+          }
+        })
+      );
+    });
+
+    if (!durationSec) {
+      const firstHls = Object.values(streamsByRes).find(s => s.hlsUrl)?.hlsUrl;
+      if (firstHls) {
+        probeTasks.push(
+          measureHlsDuration(firstHls, finalPageUrl, DEFAULT_AGE_COOKIES).then(sec => {
+            if (sec) durationSec = sec;
+          })
+        );
+      }
+    }
+
+    if (probeTasks.length > 0) {
+      await Promise.all(probeTasks);
+    }
+
+    unsizedFormats.forEach(vf => {
+      const s = streamsByRes[vf.resolution];
+      const probed = probedVideoSizes.get(vf.resolution);
+
+      if (probed) {
+        if (s?.progressiveUrl) {
+          s.progressiveSize = probed;
+          vf.sizeBytes = probed;
+          vf.sizeText = formatSizeLabel(probed, false);
+        } else {
+          if (s) s.videoSize = probed;
+          const total = bestAudioSize ? probed + bestAudioSize : probed;
+          vf.sizeBytes = total;
+          vf.sizeText = formatSizeLabel(total, bestAudioSizeEstimated);
+        }
+        return;
+      }
+
+      const fallbackBitrate = bitrateByRes.get(vf.resolution);
+      if (fallbackBitrate && durationSec) {
+        const estBytes = Math.round(((fallbackBitrate * 1000) / 8) * durationSec);
+        vf.sizeBytes = estBytes;
+        vf.sizeText = formatSizeLabel(estBytes, true);
+      }
+    });
+  }
+
+  const cleanVideoFormats = videoFormats.map(({ isEstimated, ...rest }) => rest);
+
   if (!bestAudioUrl) {
     const firstProg = Object.values(streamsByRes).find(s => s.progressiveUrl || s.hlsUrl);
     bestAudioUrl = firstProg?.progressiveUrl || firstProg?.hlsUrl || null;
@@ -195,11 +329,16 @@ async function inspectViaYtDlp(targetUrl) {
       ? Array.from(audioBitratesSet).sort((a, b) => b - a)
       : [320, 192, 128];
 
-  const audioFormats = sortedAudioRates.map(rate => ({
-    bitrate: rate,
-    label: `${rate} kbps`,
-    desc: rate >= 256 ? 'MP3 High Bitrate Audio' : rate >= 160 ? 'MP3 Standard Stereo Audio' : 'MP3 Compact Audio'
-  }));
+  const audioFormats = sortedAudioRates.map(rate => {
+    const estBytes = durationSec ? Math.round(((rate * 1000) / 8) * durationSec) : null;
+    return {
+      bitrate: rate,
+      label: `${rate} kbps`,
+      desc: rate >= 256 ? 'MP3 High Bitrate Audio' : rate >= 160 ? 'MP3 Standard Stereo Audio' : 'MP3 Compact Audio',
+      sizeBytes: estBytes,
+      sizeText: formatSizeLabel(estBytes, true)
+    };
+  });
 
   const rawExtractor = info.extractor_key || info.extractor || '';
   const friendlyExtractor =
@@ -211,14 +350,14 @@ async function inspectViaYtDlp(targetUrl) {
     uploader: info.uploader || info.channel || null,
     duration: formatDuration(durationSec) || 'HD Video',
     thumbnail: info.thumbnail || '',
-    resolutions: videoFormats.map(v => v.resolution),
-    videoFormats,
+    resolutions: cleanVideoFormats.map(v => v.resolution),
+    videoFormats: cleanVideoFormats,
     audioFormats,
     streamsByRes,
     bestAudioUrl,
     bestAudioSize,
     bestAudioUa,
-    finalPageUrl: info.webpage_url || targetUrl,
+    finalPageUrl,
     cookieHeader: DEFAULT_AGE_COOKIES
   };
 }
