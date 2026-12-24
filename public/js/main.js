@@ -662,9 +662,13 @@
         const pasted = e.clipboardData?.getData('text')?.trim();
         if (!pasted) return;
         e.preventDefault();
-        lastPasteRef.current = { text: pasted, time: Date.now() };
         setUrlInput(pasted);
-        executeQuery(pasted);
+        if (isLikelyUrl(pasted)) {
+          lastPasteRef.current = { text: pasted, time: Date.now() };
+          executeQuery(pasted);
+        } else {
+          inputRef.current?.focus();
+        }
       };
 
       window.addEventListener('keydown', onKeyDown);
@@ -704,23 +708,6 @@
       window.scrollTo({ top: 0, behavior: 'smooth' });
     };
 
-    const handlePasteFromClipboard = async () => {
-      try {
-        const text = await navigator.clipboard.readText();
-        if (text && text.trim()) {
-          const cleaned = text.trim();
-          lastPasteRef.current = { text: cleaned, time: Date.now() };
-          setUrlInput(cleaned);
-          executeQuery(cleaned);
-          setTimeout(dismissKeyboard, 0);
-        } else {
-          inputRef.current?.focus();
-        }
-      } catch {
-        inputRef.current?.focus();
-      }
-    };
-
     const handleInputPaste = e => {
       const pasted = e.clipboardData?.getData('text');
       if (!pasted || !pasted.trim()) return;
@@ -728,6 +715,8 @@
       const start = el.selectionStart ?? urlInput.length;
       const end = el.selectionEnd ?? urlInput.length;
       const nextValue = (urlInput.slice(0, start) + pasted + urlInput.slice(end)).trim();
+      if (!isLikelyUrl(nextValue)) return;
+
       e.preventDefault();
       e.stopPropagation();
       lastPasteRef.current = { text: nextValue, time: Date.now() };
@@ -742,7 +731,7 @@
       setUrlInput(nextValue);
 
       const trimmed = nextValue.trim();
-      if (!trimmed) return;
+      if (!trimmed || !isLikelyUrl(trimmed)) return;
 
       if (trimmed === lastPasteRef.current.text && Date.now() - lastPasteRef.current.time < 400) {
         return;
@@ -750,11 +739,7 @@
 
       const inputType = e.nativeEvent?.inputType || '';
       const jumpedInLength = nextValue.length - prevLen >= 8;
-      if (inputType === 'insertFromPaste' || inputType === 'insertFromDrop') {
-        lastPasteRef.current = { text: trimmed, time: Date.now() };
-        executeQuery(trimmed);
-        setTimeout(dismissKeyboard, 0);
-      } else if (jumpedInLength && isLikelyUrl(trimmed)) {
+      if (inputType === 'insertFromPaste' || inputType === 'insertFromDrop' || jumpedInLength) {
         lastPasteRef.current = { text: trimmed, time: Date.now() };
         executeQuery(trimmed);
         setTimeout(dismissKeyboard, 0);
@@ -815,16 +800,6 @@
                     autoCapitalize="off"
                     spellCheck="false"
                   />
-                  ${!urlInput && html`
-                    <button
-                      type="button"
-                      className="omnibox-paste-btn"
-                      onClick=${handlePasteFromClipboard}
-                      title="Paste link from clipboard"
-                    >
-                      Paste
-                    </button>
-                  `}
                   ${anyBusy && html`
                     <span className="omnibox-spinner" aria-label="Loading"></span>
                   `}

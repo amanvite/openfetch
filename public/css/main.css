@@ -129,25 +129,6 @@ html, body {
   color: #80868b;
 }
 
-.omnibox-paste-btn {
-  border: 1px solid var(--border-light);
-  background: var(--bg-subtle);
-  color: var(--text-secondary);
-  font: inherit;
-  font-size: 0.82rem;
-  font-weight: 500;
-  padding: 6px 14px;
-  border-radius: 9999px;
-  cursor: pointer;
-  flex-shrink: 0;
-  transition: background 0.14s ease, color 0.14s ease;
-}
-
-.omnibox-paste-btn:hover {
-  background: var(--bg-hover);
-  color: var(--text-primary);
-}
-
 .omnibox-clear-btn {
   display: inline-flex;
   align-items: center;
