@@ -3,8 +3,10 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
-  <title>OpenFetch</title>
-  <meta name="description" content="Download videos and MP3 audio from YouTube, Instagram, and 170+ platforms, or search public archives." />
+  <title>OpenFetch - Public Video Downloader and Archive Search</title>
+  <meta name="description" content="Download public MP4 videos and MP3 audio from YouTube, Instagram, and 170+ platforms, or search open public archives directly from your browser." />
+  <meta name="robots" content="index, follow" />
+  <meta name="google-site-verification" content="VeONuooeBp_gKTOwr1TcOwKL_p2I7eo7C1Jexg9hJJs" />
   <meta name="theme-color" content="#ffffff" />
   <link rel="canonical" href="https://openfetch.me/" />
   <link rel="manifest" href="/manifest.webmanifest" />
@@ -12,8 +14,8 @@
   <link rel="apple-touch-icon" href="/icon.svg" />
   <link rel="preconnect" href="https://video-downloader-dk9k.onrender.com" crossorigin />
 
-  <meta property="og:title" content="OpenFetch" />
-  <meta property="og:description" content="Download videos and MP3 audio from YouTube, Instagram, and 170+ platforms, or search public archives." />
+  <meta property="og:title" content="OpenFetch - Public Video Downloader and Archive Search" />
+  <meta property="og:description" content="Download public MP4 videos and MP3 audio from YouTube, Instagram, and 170+ platforms, or search open public archives directly from your browser." />
   <meta property="og:type" content="website" />
   <meta property="og:url" content="https://openfetch.me/" />
   <meta property="og:site_name" content="OpenFetch" />
@@ -22,21 +24,42 @@
   <meta property="og:image:height" content="630" />
 
   <meta name="twitter:card" content="summary_large_image" />
-  <meta name="twitter:title" content="OpenFetch" />
-  <meta name="twitter:description" content="Download videos and MP3 audio from YouTube, Instagram, and 170+ platforms, or search public archives." />
+  <meta name="twitter:title" content="OpenFetch - Public Video Downloader and Archive Search" />
+  <meta name="twitter:description" content="Download public MP4 videos and MP3 audio from YouTube, Instagram, and 170+ platforms, or search open public archives directly from your browser." />
   <meta name="twitter:image" content="https://openfetch.me/og-image.png" />
 
-  <link rel="stylesheet" href="/css/main.css?v=10.6" />
-  <link rel="stylesheet" href="/css/pages.css?v=10.6" />
-  <link rel="stylesheet" href="/css/archive.css?v=10.6" />
+  <script type="application/ld+json">
+  {
+    "@context": "https://schema.org",
+    "@type": "WebApplication",
+    "name": "OpenFetch",
+    "url": "https://openfetch.me/",
+    "description": "Fast, minimalist web tool for searching open public archives and saving public MP4 videos and MP3 audio directly from your browser.",
+    "applicationCategory": "MultimediaApplication",
+    "operatingSystem": "Any",
+    "offers": {
+      "@type": "Offer",
+      "price": "0",
+      "priceCurrency": "USD"
+    }
+  }
+  </script>
+
+  <link rel="stylesheet" href="/css/main.css?v=10.9" />
+  <link rel="stylesheet" href="/css/archive.css?v=10.9" />
   <script src="/vendor/react.production.min.js" defer></script>
   <script src="/vendor/react-dom.production.min.js" defer></script>
   <script src="/vendor/htm.umd.js" defer></script>
-  <script src="/js/pages.js?v=10.6" defer></script>
-  <script src="/js/archive.js?v=10.6" defer></script>
-  <script src="/js/main.js?v=10.6" defer></script>
+  <script src="/js/archive.js?v=10.9" defer></script>
+  <script src="/js/main.js?v=10.9" defer></script>
 </head>
 <body>
   <div id="root"></div>
+  <noscript>
+    <main style="max-width:680px;margin:48px auto;padding:0 18px;font-family:system-ui,sans-serif;color:#202124;">
+      <h1>OpenFetch</h1>
+      <p>OpenFetch is a fast, minimalist web tool for saving public videos, extracting MP3 audio, and searching open public archives directly from your browser. Enable JavaScript to use OpenFetch.</p>
+    </main>
+  </noscript>
 </body>
 </html>
