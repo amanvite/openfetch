@@ -33,7 +33,7 @@ html, body {
   width: 100%;
   max-width: 900px;
   margin: 0 auto;
-  padding: 24px 18px 56px;
+  padding: 24px 18px 36px;
   display: flex;
   flex-direction: column;
   align-items: center;
@@ -43,7 +43,7 @@ html, body {
 .app-container.home-centered {
   justify-content: flex-start;
   padding-top: clamp(64px, 13vh, 128px);
-  padding-bottom: 56px;
+  padding-bottom: 36px;
 }
 
 .view-panel {
@@ -316,6 +316,35 @@ html, body {
   font-size: 0.78rem;
   line-height: 1.6;
   color: var(--text-muted);
+}
+
+.repo-credit {
+  width: 100%;
+  display: flex;
+  justify-content: center;
+  padding: 18px 16px 28px;
+}
+
+.repo-credit-link {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  color: var(--text-muted);
+  font-size: 0.86rem;
+  font-weight: 400;
+  text-decoration: none;
+  transition: color 0.15s ease;
+}
+
+.repo-credit-link:hover {
+  color: var(--text-primary);
+}
+
+.repo-credit-icon {
+  width: 18px;
+  height: 18px;
+  flex-shrink: 0;
+  display: block;
 }
 
 .diagnostics-wrap {
@@ -802,12 +831,12 @@ html, body {
 
 @media (max-width: 640px) {
   .app-container {
-    padding: 16px 14px 40px;
+    padding: 16px 14px 28px;
   }
 
   .app-container.home-centered {
     padding-top: clamp(44px, 11vh, 84px);
-    padding-bottom: 40px;
+    padding-bottom: 28px;
   }
 
   .brand-header {
@@ -862,6 +891,14 @@ html, body {
     margin-top: 20px;
     padding-top: 14px;
     font-size: 0.75rem;
+  }
+
+  .repo-credit {
+    padding: 14px 16px 24px;
+  }
+
+  .repo-credit-link {
+    font-size: 0.82rem;
   }
 
   .inspector-card,
