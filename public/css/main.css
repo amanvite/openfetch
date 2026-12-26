@@ -33,17 +33,17 @@ html, body {
   width: 100%;
   max-width: 900px;
   margin: 0 auto;
-  padding: 24px 18px 40px;
+  padding: 24px 18px 56px;
   display: flex;
   flex-direction: column;
   align-items: center;
-  transition: padding 0.2s ease;
+  transition: padding 0.4s cubic-bezier(0.22, 1, 0.36, 1);
 }
 
 .app-container.home-centered {
   justify-content: flex-start;
-  padding-top: clamp(72px, 16vh, 148px);
-  padding-bottom: 48px;
+  padding-top: clamp(64px, 13vh, 128px);
+  padding-bottom: 56px;
 }
 
 .view-panel {
@@ -56,6 +56,7 @@ html, body {
 .brand-header {
   text-align: center;
   margin-bottom: 18px;
+  transition: margin-bottom 0.35s cubic-bezier(0.22, 1, 0.36, 1);
 }
 
 .app-container.home-centered .brand-header {
@@ -74,7 +75,7 @@ html, body {
   font-weight: 600;
   letter-spacing: -0.03em;
   line-height: 1.05;
-  transition: font-size 0.2s ease;
+  transition: font-size 0.35s cubic-bezier(0.22, 1, 0.36, 1);
 }
 
 .app-container.home-centered .brand-name {
@@ -211,6 +212,110 @@ html, body {
 
 @keyframes spinRing {
   to { transform: rotate(360deg); }
+}
+
+.results-stage {
+  width: 100%;
+  display: grid;
+  grid-template-rows: 0fr;
+  opacity: 0;
+  transition:
+    grid-template-rows 0.42s cubic-bezier(0.22, 1, 0.36, 1),
+    opacity 0.28s ease;
+}
+
+.results-stage.open {
+  grid-template-rows: 1fr;
+  opacity: 1;
+}
+
+.results-stage-inner {
+  overflow: hidden;
+  min-height: 0;
+  padding: 0 4px;
+  transition: padding 0.42s cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+.results-stage.open .results-stage-inner {
+  padding: 2px 4px 10px;
+}
+
+@keyframes softReveal {
+  from {
+    opacity: 0;
+    transform: translateY(-6px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+.results-stage.open .diagnostics-wrap,
+.results-stage.open .skeleton-card,
+.results-stage.open .inspector-card {
+  animation: softReveal 0.32s cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+.home-about {
+  width: 100%;
+  max-width: 680px;
+  margin: clamp(72px, 10vh, 108px) auto 0;
+  padding: 0 4px;
+  text-align: left;
+  color: var(--text-secondary);
+  transition:
+    margin-top 0.42s cubic-bezier(0.22, 1, 0.36, 1),
+    padding-top 0.42s cubic-bezier(0.22, 1, 0.36, 1),
+    opacity 0.35s ease;
+}
+
+.home-about.shifted {
+  margin-top: 44px;
+  padding-top: 28px;
+  border-top: 1px solid var(--border-light);
+  opacity: 0.88;
+}
+
+.home-about-lead,
+.home-about-text {
+  margin: 0;
+  font-size: 0.94rem;
+  line-height: 1.65;
+  color: var(--text-secondary);
+}
+
+.home-about-heading {
+  margin: 22px 0 8px;
+  font-size: 0.98rem;
+  font-weight: 700;
+  line-height: 1.4;
+  color: #000000;
+}
+
+.home-about-list {
+  margin: 6px 0 0;
+  padding-left: 20px;
+  font-size: 0.94rem;
+  line-height: 1.65;
+  color: var(--text-secondary);
+}
+
+.home-about-list li {
+  margin-bottom: 6px;
+}
+
+.home-about-list li:last-child {
+  margin-bottom: 0;
+}
+
+.home-legal-note {
+  margin: 24px 0 0;
+  padding-top: 16px;
+  border-top: 1px solid var(--border-light);
+  font-size: 0.78rem;
+  line-height: 1.6;
+  color: var(--text-muted);
 }
 
 .diagnostics-wrap {
@@ -697,12 +802,12 @@ html, body {
 
 @media (max-width: 640px) {
   .app-container {
-    padding: 16px 14px 28px;
+    padding: 16px 14px 40px;
   }
 
   .app-container.home-centered {
-    padding-top: clamp(48px, 12vh, 96px);
-    padding-bottom: 36px;
+    padding-top: clamp(44px, 11vh, 84px);
+    padding-bottom: 40px;
   }
 
   .brand-header {
@@ -730,6 +835,33 @@ html, body {
   .omnibox-search-btn svg {
     width: 16px;
     height: 16px;
+  }
+
+  .home-about {
+    margin-top: 48px;
+    padding: 0 2px;
+  }
+
+  .home-about.shifted {
+    margin-top: 32px;
+    padding-top: 22px;
+  }
+
+  .home-about-lead,
+  .home-about-text,
+  .home-about-list {
+    font-size: 0.88rem;
+  }
+
+  .home-about-heading {
+    margin-top: 18px;
+    font-size: 0.92rem;
+  }
+
+  .home-legal-note {
+    margin-top: 20px;
+    padding-top: 14px;
+    font-size: 0.75rem;
   }
 
   .inspector-card,

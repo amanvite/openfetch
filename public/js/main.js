@@ -289,6 +289,40 @@
     };
   }
 
+  function HomeAboutSection({ shifted }) {
+    return html`
+      <section
+        id="home-about"
+        className=${`home-about ${shifted ? 'shifted' : ''}`}
+        aria-label="About OpenFetch"
+      >
+        <p className="home-about-lead">
+          OpenFetch is a fast, minimalist web tool for saving public videos and extracting MP3 audio
+          directly from your browser.
+        </p>
+
+        <h2 className="home-about-heading">What OpenFetch Does</h2>
+        <p className="home-about-text">
+          Paste any supported video link from YouTube, Instagram, and 170+ other platforms to inspect
+          available MP4 resolutions and MP3 audio bitrates without installing software or creating an
+          account.
+        </p>
+
+        <h2 className="home-about-heading">How It Works</h2>
+        <ul className="home-about-list">
+          <li>Copy a public video link from a supported platform.</li>
+          <li>Paste the link into the input bar on the homepage.</li>
+          <li>Select your preferred MP4 quality or MP3 bitrate and start the download.</li>
+        </ul>
+
+        <p className="home-legal-note">
+          OpenFetch is provided as-is for personal, educational, public-domain, and authorized media
+          only. It does not bypass DRM, collect personal data, or store media files on its servers.
+        </p>
+      </section>
+    `;
+  }
+
   function InspectorSkeleton() {
     return html`
       <div className="skeleton-card" aria-hidden="true">
@@ -548,21 +582,8 @@
   }
 
   function App() {
-    const { SiteFooter, StaticPageView, isStaticPage } = window.OpenFetchPages || {};
     const archiveMod = window.OpenFetchArchive || null;
     const archive = archiveMod ? archiveMod.useArchiveSearch() : null;
-
-    const getViewFromLocation = useCallback(() => {
-      const pathKey = window.location.pathname.replace(/^\/+|\/+$/g, '').toLowerCase();
-      if (typeof isStaticPage === 'function' && isStaticPage(pathKey)) return pathKey;
-
-      const hashKey = window.location.hash.replace(/^#/, '').toLowerCase();
-      if (typeof isStaticPage === 'function' && isStaticPage(hashKey)) return hashKey;
-
-      return 'home';
-    }, [isStaticPage]);
-
-    const [activeView, setActiveView] = useState(getViewFromLocation);
 
     const {
       urlInput,
@@ -580,11 +601,20 @@
     const inputRef = useRef(null);
     const lastPasteRef = useRef({ text: '', time: 0 });
     const anyBusy = isLoading || Boolean(archive?.isSearching);
-    const isHomeCentered = activeView === 'home' && !mediaData && !isLoading && !archive?.isActive;
+    const hasDynamicContent = Boolean(
+      apologyText || isLoading || mediaData || archive?.isActive || archive?.isSearching
+    );
+    const isHomeCentered = !hasDynamicContent;
 
     useEffect(() => {
       if (!API_BASE) return;
       fetch(`${API_BASE}/api/health`, { mode: 'cors' }).catch(() => {});
+    }, []);
+
+    useEffect(() => {
+      if (window.location.pathname !== '/' || window.location.hash) {
+        window.history.replaceState(null, '', `/${window.location.search}`);
+      }
     }, []);
 
     const dismissKeyboard = useCallback(() => {
@@ -616,12 +646,13 @@
       archive?.reset();
     }, [resetInspector, archive]);
 
-    useEffect(() => {
-      const hashKey = window.location.hash.replace(/^#/, '').toLowerCase();
-      if (hashKey && typeof isStaticPage === 'function' && isStaticPage(hashKey)) {
-        window.history.replaceState(null, '', `/${hashKey}`);
+    const resetHome = useCallback(() => {
+      resetAll();
+      if (window.location.pathname !== '/' || window.location.search || window.location.hash) {
+        window.history.pushState(null, '', '/');
       }
-    }, [isStaticPage]);
+      window.scrollTo({ top: 0, behavior: 'smooth' });
+    }, [resetAll]);
 
     useEffect(() => {
       if (!archive) return;
@@ -637,7 +668,6 @@
 
     useEffect(() => {
       const onKeyDown = e => {
-        if (activeView !== 'home') return;
         const activeTag = document.activeElement?.tagName;
         if (e.key === '/' && activeTag !== 'INPUT' && activeTag !== 'TEXTAREA') {
           e.preventDefault();
@@ -648,7 +678,7 @@
       };
 
       const onWindowPaste = e => {
-        if (activeView !== 'home' || e.defaultPrevented) return;
+        if (e.defaultPrevented) return;
         const targetTag = e.target?.tagName;
         const activeTag = document.activeElement?.tagName;
         if (
@@ -677,36 +707,7 @@
         window.removeEventListener('keydown', onKeyDown);
         window.removeEventListener('paste', onWindowPaste);
       };
-    }, [activeView, resetAll, executeQuery, setUrlInput]);
-
-    useEffect(() => {
-      const onRouteChange = () => {
-        setActiveView(getViewFromLocation());
-        window.scrollTo({ top: 0, behavior: 'smooth' });
-      };
-      window.addEventListener('hashchange', onRouteChange);
-      window.addEventListener('popstate', onRouteChange);
-      return () => {
-        window.removeEventListener('hashchange', onRouteChange);
-        window.removeEventListener('popstate', onRouteChange);
-      };
-    }, [getViewFromLocation]);
-
-    const switchView = (viewName, shouldResetHome = false) => {
-      setActiveView(viewName);
-      if (shouldResetHome && viewName === 'home') {
-        resetAll();
-      }
-      const targetPath = viewName === 'home' ? '/' : `/${viewName}`;
-      const targetUrl =
-        viewName === 'home' && !shouldResetHome
-          ? `${targetPath}${window.location.search}`
-          : targetPath;
-      if (window.location.pathname + window.location.search + window.location.hash !== targetUrl) {
-        window.history.pushState(null, '', targetUrl);
-      }
-      window.scrollTo({ top: 0, behavior: 'smooth' });
-    };
+    }, [resetAll, executeQuery, setUrlInput]);
 
     const handleInputPaste = e => {
       const pasted = e.clipboardData?.getData('text');
@@ -764,7 +765,7 @@
             className="brand-identity"
             onClick=${e => {
               e.preventDefault();
-              switchView('home', true);
+              resetHome();
             }}
           >
             <span className="brand-name" aria-label="OpenFetch"><span className="brand-o">O</span><span className="brand-p">p</span><span className="brand-e">e</span><span className="brand-n">n</span><span className="brand-fetch">Fetch</span></span>
@@ -778,120 +779,105 @@
     return html`
       <div style=${{ display: 'flex', flexDirection: 'column', minHeight: '100vh' }}>
         <main className=${`app-container ${isHomeCentered ? 'home-centered' : ''}`}>
+          <section className="view-panel active">
+            <${BrandHeader} />
 
-          ${activeView === 'home' && html`
-            <section className="view-panel active">
-              <${BrandHeader} />
-
-              <div className="search-box-wrap">
-                <form className="google-omnibox" onSubmit=${handleFormSubmit} autoComplete="off" noValidate>
-                  <input
-                    ref=${inputRef}
-                    type="text"
-                    enterKeyHint="search"
-                    name="vd_stream_target_field"
-                    className="omnibox-input"
-                    value=${urlInput}
-                    onPaste=${handleInputPaste}
-                    onChange=${handleInputChange}
-                    placeholder="Search or Paste a video link"
-                    autoComplete="off"
-                    autoCorrect="off"
-                    autoCapitalize="off"
-                    spellCheck="false"
-                  />
-                  ${urlInput && html`
-                    <button
-                      type="button"
-                      className="omnibox-clear-btn"
-                      title="Clear"
-                      aria-label="Clear input"
-                      onClick=${() => {
-                        resetAll();
-                        inputRef.current?.focus();
-                      }}
-                    >
-                      ×
-                    </button>
-                  `}
+            <div className="search-box-wrap">
+              <form className="google-omnibox" onSubmit=${handleFormSubmit} autoComplete="off" noValidate>
+                <input
+                  ref=${inputRef}
+                  type="text"
+                  enterKeyHint="search"
+                  name="vd_stream_target_field"
+                  className="omnibox-input"
+                  value=${urlInput}
+                  onPaste=${handleInputPaste}
+                  onChange=${handleInputChange}
+                  placeholder="Search or Paste a video link"
+                  autoComplete="off"
+                  autoCorrect="off"
+                  autoCapitalize="off"
+                  spellCheck="false"
+                />
+                ${urlInput && html`
                   <button
-                    type="submit"
-                    className="omnibox-search-btn"
-                    disabled=${anyBusy}
-                    title="Search or fetch link"
-                    aria-label="Search or fetch link"
+                    type="button"
+                    className="omnibox-clear-btn"
+                    title="Clear"
+                    aria-label="Clear input"
+                    onClick=${() => {
+                      resetAll();
+                      inputRef.current?.focus();
+                    }}
                   >
-                    ${anyBusy
-                      ? html`<span className="omnibox-spinner" aria-label="Loading"></span>`
-                      : html`<${SearchGlyph} />`}
+                    ×
                   </button>
-                </form>
+                `}
+                <button
+                  type="submit"
+                  className="omnibox-search-btn"
+                  disabled=${anyBusy}
+                  title="Search or fetch link"
+                  aria-label="Search or fetch link"
+                >
+                  ${anyBusy
+                    ? html`<span className="omnibox-spinner" aria-label="Loading"></span>`
+                    : html`<${SearchGlyph} />`}
+                </button>
+              </form>
+
+              ${archiveMod && archive && html`
+                <${archiveMod.ArchiveCategoryBar}
+                  activeCat=${archive.activeCat}
+                  onSelect=${archive.selectCategory}
+                />
+              `}
+            </div>
+
+            <div className=${`results-stage ${hasDynamicContent ? 'open' : ''}`}>
+              <div className="results-stage-inner">
+                ${apologyText && html`
+                  <div className="diagnostics-wrap">
+                    <div className=${`apology-banner ${canRetry && retryTarget ? '' : 'centered'}`}>
+                      <span>${apologyText}</span>
+                      ${canRetry && retryTarget && html`
+                        <button
+                          type="button"
+                          className="retry-inline-btn"
+                          onClick=${() => inspectUrl(retryTarget, true)}
+                        >
+                          Retry
+                        </button>
+                      `}
+                    </div>
+                  </div>
+                `}
+
+                ${isLoading && !mediaData && html`<${InspectorSkeleton} />`}
+
+                ${mediaData && html`
+                  <${InspectorCard}
+                    mediaData=${mediaData}
+                    sourceUrl=${inspectedUrl}
+                    onRefreshInspect=${() => inspectUrl(inspectedUrl, true)}
+                  />
+                `}
 
                 ${archiveMod && archive && html`
-                  <${archiveMod.ArchiveCategoryBar}
-                    activeCat=${archive.activeCat}
-                    onSelect=${archive.selectCategory}
+                  <${archiveMod.ArchiveResultsView}
+                    archive=${archive}
+                    onRunSuggestion=${suggested => {
+                      setUrlInput(suggested);
+                      executeQuery(suggested);
+                    }}
                   />
                 `}
               </div>
+            </div>
 
-              ${apologyText && html`
-                <div className="diagnostics-wrap">
-                  <div className=${`apology-banner ${canRetry && retryTarget ? '' : 'centered'}`}>
-                    <span>${apologyText}</span>
-                    ${canRetry && retryTarget && html`
-                      <button
-                        type="button"
-                        className="retry-inline-btn"
-                        onClick=${() => inspectUrl(retryTarget, true)}
-                      >
-                        Retry
-                      </button>
-                    `}
-                  </div>
-                </div>
-              `}
-
-              ${isLoading && !mediaData && html`<${InspectorSkeleton} />`}
-
-              ${mediaData && html`
-                <${InspectorCard}
-                  mediaData=${mediaData}
-                  sourceUrl=${inspectedUrl}
-                  onRefreshInspect=${() => inspectUrl(inspectedUrl, true)}
-                />
-              `}
-
-              ${archiveMod && archive && html`
-                <${archiveMod.ArchiveResultsView}
-                  archive=${archive}
-                  onRunSuggestion=${suggested => {
-                    setUrlInput(suggested);
-                    executeQuery(suggested);
-                  }}
-                />
-              `}
-            </section>
-          `}
-
-          ${StaticPageView && isStaticPage && isStaticPage(activeView) && html`
-            <section className="view-panel active">
-              <${BrandHeader} />
-              <${StaticPageView}
-                pageId=${activeView}
-                onBackHome=${() => switchView('home')}
-              />
-            </section>
-          `}
-
+            <${HomeAboutSection} shifted=${hasDynamicContent} />
+          </section>
         </main>
-
-        ${SiteFooter && html`
-          <${SiteFooter}
-            activeView=${activeView}
-            onNavigate=${switchView}
-          />
-        `}
       </div>
     `;
   }
