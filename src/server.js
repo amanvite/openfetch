@@ -1,12 +1,3 @@
-const originalEmitWarning = process.emitWarning;
-process.emitWarning = function (warning, ...args) {
-  if (typeof warning === 'string' && warning.includes('NODE_TLS_REJECT_UNAUTHORIZED')) {
-    return;
-  }
-  return originalEmitWarning.call(this, warning, ...args);
-};
-process.env.NODE_TLS_REJECT_UNAUTHORIZED = '0';
-
 process.on('uncaughtException', err => {
   console.error('[OpenFetch Recoverable Exception]:', err?.message || err);
 });

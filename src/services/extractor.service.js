@@ -9,6 +9,7 @@ const { resolveViaPublicPlatformApis } = require('../providers/platform-apis');
 const { convertViaCnvCx } = require('../providers/youtube');
 const { inspectViaYtDlp } = require('../providers/ytdlp');
 const { scrapePageDeep } = require('../providers/html-scraper');
+const { inspectDirectFile, inspectPageAssets } = require('../providers/file-inspector');
 
 module.exports = {
   initLocalBinaries,
@@ -19,5 +20,7 @@ module.exports = {
   resolveViaPublicPlatformApis,
   convertViaCnvCx,
   inspectViaYtDlp,
-  scrapePageDeep
+  scrapePageDeep,
+  inspectDirectFile,
+  inspectPageAssets
 };

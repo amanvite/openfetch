@@ -12,12 +12,16 @@ const {
   handleInternalChunkProxy,
   getEngineStats
 } = require('../services/downloader.service');
-const { proxyImageToResponse } = require('../services/image-proxy.service');
+const {
+  proxyImageToResponse,
+  proxyFileDownloadToResponse
+} = require('../services/image-proxy.service');
 
 const router = express.Router();
 
 const infoLimiter = createRateLimiter({ windowMs: 60000, max: 15 });
 const downloadLimiter = createRateLimiter({ windowMs: 60000, max: 20 });
+const fileDownloadLimiter = createRateLimiter({ windowMs: 60000, max: 25 });
 const proxyLimiter = createRateLimiter({ windowMs: 60000, max: 60 });
 const infoConcurrency = createConcurrencyLimiter(3);
 const downloadConcurrency = createConcurrencyLimiter(3);
@@ -47,6 +51,10 @@ router.get('/proxy-image', proxyLimiter, requireSafeTargetUrl({ onFail: 'status'
   await proxyImageToResponse(req.safeTargetUrl, res);
 });
 
+router.get('/file-download', fileDownloadLimiter, requireSafeTargetUrl({ onFail: 'json' }), async (req, res) => {
+  await proxyFileDownloadToResponse(req.safeTargetUrl, req.query?.filename, res);
+});
+
 router.head('/chunk-proxy', requireLocalLoopback, async (req, res) => {
   try {
     await handleInternalChunkProxy(req, res, true);
@@ -71,6 +79,27 @@ router.post('/info', infoLimiter, infoConcurrency, requireSafeTargetUrl({ onFail
 
   try {
     const info = await inspectMediaUrl(normalizedUrl, Boolean(forceRefresh));
+
+    if (info?.kind === 'file' && info.file?.directUrl) {
+      return res.json({
+        kind: 'file',
+        normalizedUrl: info.normalizedUrl || normalizedUrl,
+        title: info.title,
+        extractor: info.extractor,
+        file: info.file
+      });
+    }
+
+    if (info?.kind === 'assets' && info.assets) {
+      return res.json({
+        kind: 'assets',
+        normalizedUrl: info.normalizedUrl || normalizedUrl,
+        title: info.title,
+        extractor: info.extractor,
+        assets: info.assets
+      });
+    }
+
     if (info && info.videoFormats?.length > 0) {
       return res.json({
         normalizedUrl,
@@ -90,7 +119,7 @@ router.post('/info', infoLimiter, infoConcurrency, requireSafeTargetUrl({ onFail
 
   return res.status(422).json({
     error:
-      'We apologize, but OpenFetch could not find any downloadable video streams on this link. Please verify that the URL points directly to a public video.'
+      'OpenFetch could not find any downloadable videos, files, or images on this link. Verify that the URL is publicly accessible.'
   });
 });
 

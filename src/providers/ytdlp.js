@@ -10,6 +10,7 @@ const {
   decodeHtmlEntities,
   humanizeUrlSlug
 } = require('../utils/format');
+const { assertSafePublicUrl } = require('../utils/security');
 const { runYtDlp } = require('../services/binaries.service');
 const {
   isPreviewOrJunkUrl,
@@ -24,7 +25,8 @@ function formatSizeLabel(bytes, isEstimated = false) {
 }
 
 async function inspectViaYtDlp(targetUrl) {
-  const parsed = new URL(targetUrl);
+  const safeTargetUrl = await assertSafePublicUrl(targetUrl);
+  const parsed = new URL(safeTargetUrl);
   const cleanHost = parsed.hostname.replace(/^www\./, '').toUpperCase();
   const isYouTube = /youtube\.com|youtu\.be/i.test(parsed.hostname);
 
@@ -45,7 +47,7 @@ async function inspectViaYtDlp(targetUrl) {
     );
   }
 
-  ytArgs.push(targetUrl);
+  ytArgs.push('--', safeTargetUrl);
 
   const rawJson = await runYtDlp(ytArgs, 40000);
   const info = JSON.parse(rawJson);
@@ -227,7 +229,7 @@ async function inspectViaYtDlp(targetUrl) {
   const videoFormats = Array.from(resolutionMap.values()).sort((a, b) => b.resolution - a.resolution);
   if (videoFormats.length === 0) return null;
 
-  const finalPageUrl = info.webpage_url || targetUrl;
+  const finalPageUrl = info.webpage_url || safeTargetUrl;
   const unsizedFormats = videoFormats.filter(v => !v.sizeBytes).slice(0, 6);
 
   if (unsizedFormats.length > 0) {
@@ -345,7 +347,7 @@ async function inspectViaYtDlp(targetUrl) {
     !rawExtractor || /html5|generic/i.test(rawExtractor) ? cleanHost : rawExtractor;
 
   return {
-    title: decodeHtmlEntities(String(info.title || humanizeUrlSlug(targetUrl)).replace(/\s*\(\d+\)\s*$/, '').trim()),
+    title: decodeHtmlEntities(String(info.title || humanizeUrlSlug(safeTargetUrl)).replace(/\s*\(\d+\)\s*$/, '').trim()),
     extractor: friendlyExtractor,
     uploader: info.uploader || info.channel || null,
     duration: formatDuration(durationSec) || 'HD Video',

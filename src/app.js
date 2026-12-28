@@ -49,7 +49,7 @@ function createApp() {
   app.set('trust proxy', 1);
   app.disable('x-powered-by');
   app.use(securityHeaders);
-  app.use(express.json({ limit: '2mb' }));
+  app.use(express.json({ limit: '16kb' }));
 
   app.use('/vendor', express.static(VENDOR_DIR, {
     maxAge: '365d',

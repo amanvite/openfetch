@@ -1,4 +1,5 @@
-const { normalizeInputUrl, isSafePublicUrl } = require('../utils/url');
+const { normalizeInputUrl } = require('../utils/url');
+const { assertSafePublicUrl } = require('../utils/security');
 
 function getClientIp(req) {
   const forwarded = req.headers['x-forwarded-for'];
@@ -9,10 +10,20 @@ function getClientIp(req) {
 }
 
 function securityHeaders(req, res, next) {
+  res.removeHeader('X-Powered-By');
   res.setHeader('X-Content-Type-Options', 'nosniff');
   res.setHeader('X-Frame-Options', 'DENY');
   res.setHeader('Referrer-Policy', 'no-referrer');
   res.setHeader('Permissions-Policy', 'camera=(), microphone=(), geolocation=()');
+
+  if (req.path.startsWith('/api/')) {
+    res.setHeader('Cross-Origin-Resource-Policy', 'cross-origin');
+  }
+
+  if (req.secure || req.headers['x-forwarded-proto'] === 'https') {
+    res.setHeader('Strict-Transport-Security', 'max-age=31536000; includeSubDomains');
+  }
+
   next();
 }
 
@@ -43,6 +54,8 @@ function createRateLimiter({
     }
 
     entry.count += 1;
+    res.setHeader('X-RateLimit-Limit', String(max));
+    res.setHeader('X-RateLimit-Remaining', String(Math.max(0, max - entry.count)));
 
     if (entry.count > max) {
       const retryAfterSec = Math.max(1, Math.ceil((entry.resetAt - now) / 1000));
@@ -62,6 +75,7 @@ function createConcurrencyLimiter(
 
   return (req, res, next) => {
     if (active >= maxConcurrent) {
+      res.setHeader('Retry-After', '3');
       return res.status(429).json({ error: message });
     }
 
@@ -98,21 +112,22 @@ function requireSafeTargetUrl({ onFail = 'json' } = {}) {
   return async (req, res, next) => {
     const raw = req.body?.url || req.query?.url;
     if (!raw || !String(raw).trim()) {
-      return fail(res, 'Please paste a video link.');
+      return fail(res, 'Please paste a public link.');
     }
 
     let normalizedUrl;
     try {
       normalizedUrl = normalizeInputUrl(raw);
     } catch {
-      return fail(res, 'Please enter a valid website link (for example: youtube.com/watch?v=...).');
+      return fail(res, 'Please enter a valid website link.');
     }
 
-    if (!(await isSafePublicUrl(normalizedUrl))) {
-      return fail(res, 'Please enter a valid public video URL.');
+    try {
+      req.safeTargetUrl = await assertSafePublicUrl(normalizedUrl);
+    } catch {
+      return fail(res, 'Please enter a valid public URL.');
     }
 
-    req.safeTargetUrl = normalizedUrl;
     next();
   };
 }

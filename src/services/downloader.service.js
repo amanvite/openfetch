@@ -11,13 +11,16 @@ const {
 const { LruCache } = require('../utils/cache');
 const { normalizeInputUrl } = require('../utils/url');
 const { sanitizeFilename } = require('../utils/format');
+const { assertSafePublicUrl, buildContentDisposition } = require('../utils/security');
 const {
   ensureYtDlpBinary,
   getLocalFfmpegPath,
   resolveViaPublicPlatformApis,
   convertViaCnvCx,
   inspectViaYtDlp,
-  scrapePageDeep
+  scrapePageDeep,
+  inspectDirectFile,
+  inspectPageAssets
 } = require('./extractor.service');
 
 const sessionCache = new LruCache(300, 30 * 60 * 1000);
@@ -46,16 +49,51 @@ function buildApologyRedirect(req) {
   return `${FRONTEND_URL}/?apology=1`;
 }
 
+function isValidInspectionResult(data) {
+  if (!data) return false;
+  if (data.kind === 'file' && data.file?.directUrl) return true;
+  if (
+    data.kind === 'assets' &&
+    ((Array.isArray(data.assets?.files) && data.assets.files.length > 0) ||
+      (Array.isArray(data.assets?.images) && data.assets.images.length > 0))
+  ) {
+    return true;
+  }
+  return Array.isArray(data.videoFormats) && data.videoFormats.length > 0;
+}
+
+function clampResolution(raw) {
+  const n = parseInt(String(raw || '720'), 10);
+  if (!Number.isFinite(n)) return 720;
+  return Math.min(4320, Math.max(144, n));
+}
+
+function clampBitrate(raw) {
+  const n = parseInt(String(raw || '192'), 10);
+  if (!Number.isFinite(n)) return 192;
+  return Math.min(320, Math.max(64, n));
+}
+
 async function inspectMediaUrl(rawUrl, forceRefresh = false) {
-  const targetUrl = normalizeInputUrl(rawUrl);
+  const targetUrl = await assertSafePublicUrl(normalizeInputUrl(rawUrl));
 
   if (!forceRefresh) {
     const cached = sessionCache.get(targetUrl);
-    if (cached && cached.videoFormats?.length > 0) {
+    if (isValidInspectionResult(cached)) {
       return cached;
     }
   } else {
     sessionCache.delete(targetUrl);
+  }
+
+  try {
+    const directFile = await inspectDirectFile(targetUrl);
+    if (isValidInspectionResult(directFile)) {
+      sessionCache.set(targetUrl, directFile);
+      return directFile;
+    }
+  } catch (err) {
+    console.error('[Tier 0 File Probe Error]:', err?.message || err);
   }
 
   try {
@@ -88,6 +126,16 @@ async function inspectMediaUrl(rawUrl, forceRefresh = false) {
     console.error('[Tier 3 Deep Scrape Error]:', err?.message || err);
   }
 
+  try {
+    const pageAssets = await inspectPageAssets(targetUrl);
+    if (isValidInspectionResult(pageAssets)) {
+      sessionCache.set(targetUrl, pageAssets);
+      return pageAssets;
+    }
+  } catch (err) {
+    console.error('[Tier 4 Page Assets Error]:', err?.message || err);
+  }
+
   return null;
 }
 
@@ -115,8 +163,9 @@ async function resolveUpstreamTotalBytes({ streamUrl, knownSize, userAgent, refe
   const timer = setTimeout(() => controller.abort(), 10000);
 
   try {
-    const isGoogleVideo = /googlevideo\.com/i.test(streamUrl);
-    const probe = await fetch(streamUrl, {
+    const safeStreamUrl = await assertSafePublicUrl(streamUrl);
+    const isGoogleVideo = /googlevideo\.com/i.test(safeStreamUrl);
+    const probe = await fetch(safeStreamUrl, {
       method: 'GET',
       headers: {
         'User-Agent': userAgent || BROWSER_UA,
@@ -150,20 +199,21 @@ async function resolveUpstreamTotalBytes({ streamUrl, knownSize, userAgent, refe
 }
 
 async function openRangeWindowResponse({ streamUrl, start, end, userAgent, referer, cookies }) {
-  const isGoogleVideo = /googlevideo\.com/i.test(streamUrl);
+  const safeStreamUrl = await assertSafePublicUrl(streamUrl);
+  const isGoogleVideo = /googlevideo\.com/i.test(safeStreamUrl);
 
   for (let attempt = 0; attempt < 4; attempt++) {
     const controller = new AbortController();
     const connectTimer = setTimeout(() => controller.abort(), 15000);
 
     try {
-      let targetHref = streamUrl;
+      let targetHref = safeStreamUrl;
       const headers = {
         'User-Agent': userAgent || BROWSER_UA
       };
 
       if (isGoogleVideo) {
-        const u = new URL(streamUrl);
+        const u = new URL(safeStreamUrl);
         u.searchParams.set('range', `${start}-${end}`);
         targetHref = u.href;
       } else {
@@ -251,7 +301,6 @@ async function prestageAudioTrackToFile({ audioUrl, knownSize, userAgent, refere
   return tempAudioPath;
 }
 
-// Single-connection direct pipe with Range passthrough for fast, low-RAM streaming on Render.
 async function streamDirectPipeToResponse({
   streamUrl,
   userAgent,
@@ -263,11 +312,12 @@ async function streamDirectPipeToResponse({
   mimeType = 'video/mp4',
   isHead = false
 }) {
-  const isGoogleVideo = /googlevideo\.com/i.test(streamUrl);
   const connectController = new AbortController();
   const connectTimer = setTimeout(() => connectController.abort(), 15000);
 
   try {
+    const safeStreamUrl = await assertSafePublicUrl(streamUrl);
+    const isGoogleVideo = /googlevideo\.com/i.test(safeStreamUrl);
     const headers = {
       'User-Agent': userAgent || BROWSER_UA,
       ...(!isGoogleVideo && referer ? { Referer: referer } : {}),
@@ -277,7 +327,7 @@ async function streamDirectPipeToResponse({
       headers['Range'] = String(req.headers.range);
     }
 
-    const upstream = await fetch(streamUrl, {
+    const upstream = await fetch(safeStreamUrl, {
       method: isHead ? 'HEAD' : 'GET',
       headers,
       redirect: 'follow',
@@ -298,10 +348,7 @@ async function streamDirectPipeToResponse({
     }
 
     if (attachmentFilename) {
-      res.setHeader(
-        'Content-Disposition',
-        `attachment; filename="${attachmentFilename}"; filename*=UTF-8''${encodeURIComponent(attachmentFilename)}`
-      );
+      res.setHeader('Content-Disposition', buildContentDisposition(attachmentFilename));
     }
     res.setHeader('Content-Type', mimeType);
     const acceptRanges = upstream.headers.get('accept-ranges');
@@ -349,7 +396,6 @@ async function streamRangeWindowsToResponse({
 }) {
   const isGoogleVideo = /googlevideo\.com/i.test(streamUrl);
 
-  // On Render, pipe non-YouTube progressive files directly to avoid RAM pressure and CDN rate limits.
   if (IS_RENDER && !isGoogleVideo) {
     const piped = await streamDirectPipeToResponse({
       streamUrl,
@@ -397,10 +443,7 @@ async function streamRangeWindowsToResponse({
 
     const contentLength = Math.max(0, endByte - startByte + 1);
     if (attachmentFilename) {
-      res.setHeader(
-        'Content-Disposition',
-        `attachment; filename="${attachmentFilename}"; filename*=UTF-8''${encodeURIComponent(attachmentFilename)}`
-      );
+      res.setHeader('Content-Disposition', buildContentDisposition(attachmentFilename));
     }
     res.setHeader('Content-Type', mimeType);
     res.setHeader('Accept-Ranges', 'bytes');
@@ -556,10 +599,7 @@ function pipeProcessToResponse(proc, res, cleanFilename, mimeType, onCleanup = n
     proc.stdout.on('data', chunk => {
       if (!headersWritten && !res.headersSent) {
         headersWritten = true;
-        res.setHeader(
-          'Content-Disposition',
-          `attachment; filename="${cleanFilename}"; filename*=UTF-8''${encodeURIComponent(cleanFilename)}`
-        );
+        res.setHeader('Content-Disposition', buildContentDisposition(cleanFilename));
         res.setHeader('Content-Type', mimeType);
         res.setHeader('Cache-Control', 'no-store');
       }
@@ -609,25 +649,26 @@ async function streamMediaToResponse({ url, title, type = 'mp4', resolution = '7
     activeDownloads = Math.max(0, activeDownloads - 1);
   });
 
-  const ext = type === 'mp3' ? 'mp3' : 'mp4';
-  const suffix = type === 'mp3' ? `${bitrate}kbps` : `${resolution}p`;
+  const safeType = String(type).toLowerCase() === 'mp3' ? 'mp3' : 'mp4';
+  const targetResNum = clampResolution(resolution);
+  const safeBitrate = clampBitrate(bitrate);
+  const ext = safeType === 'mp3' ? 'mp3' : 'mp4';
+  const suffix = safeType === 'mp3' ? `${safeBitrate}kbps` : `${targetResNum}p`;
   const cleanFilename = sanitizeFilename(title, suffix, ext);
-  const mimeType = type === 'mp3' ? 'audio/mpeg' : 'video/mp4';
+  const mimeType = safeType === 'mp3' ? 'audio/mpeg' : 'video/mp4';
 
   const session = sessionCache.get(url) || (await inspectMediaUrl(url));
-  if (!session) {
+  if (!session || session.kind === 'file' || session.kind === 'assets') {
     return res.redirect(buildApologyRedirect(req));
   }
-
-  const targetResNum = Number(resolution) || 720;
 
   if (session.provider === 'cnv_cx') {
     const converted = await convertViaCnvCx({
       videoId: session.videoId,
       url: session.finalPageUrl || url,
-      type,
+      type: safeType,
       resolution: targetResNum,
-      bitrate,
+      bitrate: safeBitrate,
       preferredOrigin: session.cnvOrigin || null
     });
 
@@ -635,11 +676,18 @@ async function streamMediaToResponse({ url, title, type = 'mp4', resolution = '7
       return res.redirect(buildApologyRedirect(req));
     }
 
+    let safeConvertedUrl;
+    try {
+      safeConvertedUrl = await assertSafePublicUrl(converted.url);
+    } catch {
+      return res.redirect(buildApologyRedirect(req));
+    }
+
     const controller = new AbortController();
     const timer = setTimeout(() => controller.abort(), 30000);
 
     try {
-      const upstream = await fetch(converted.url, {
+      const upstream = await fetch(safeConvertedUrl, {
         headers: {
           'User-Agent': BROWSER_UA,
           ...(converted.origin ? { Referer: `${converted.origin}/` } : {})
@@ -651,13 +699,10 @@ async function streamMediaToResponse({ url, title, type = 'mp4', resolution = '7
 
       const contentType = (upstream.headers.get('content-type') || '').toLowerCase();
       if (!upstream.ok || !upstream.body || contentType.includes('text/html')) {
-        return res.redirect(converted.url);
+        return res.redirect(safeConvertedUrl);
       }
 
-      res.setHeader(
-        'Content-Disposition',
-        `attachment; filename="${cleanFilename}"; filename*=UTF-8''${encodeURIComponent(cleanFilename)}`
-      );
+      res.setHeader('Content-Disposition', buildContentDisposition(cleanFilename));
       res.setHeader('Content-Type', mimeType);
       const exactLen = Number(upstream.headers.get('content-length') || 0);
       if (exactLen > 0) {
@@ -678,7 +723,7 @@ async function streamMediaToResponse({ url, title, type = 'mp4', resolution = '7
       return;
     } catch {
       clearTimeout(timer);
-      return res.redirect(converted.url);
+      return res.redirect(safeConvertedUrl);
     }
   }
 
@@ -697,7 +742,7 @@ async function streamMediaToResponse({ url, title, type = 'mp4', resolution = '7
     ffmpegHeaders += `Cookie: ${sessionCookies}\r\n`;
   }
 
-  if (type === 'mp3') {
+  if (safeType === 'mp3') {
     const audioSourceUrl =
       session.bestAudioUrl ||
       chosenStream?.progressiveUrl ||
@@ -736,7 +781,7 @@ async function streamMediaToResponse({ url, title, type = 'mp4', resolution = '7
           '-i', inputAudioUrl,
           '-vn',
           '-acodec', 'libmp3lame',
-          '-b:a', `${bitrate}k`,
+          '-b:a', `${safeBitrate}k`,
           '-flush_packets', '1',
           '-f', 'mp3',
           'pipe:1'
@@ -749,7 +794,7 @@ async function streamMediaToResponse({ url, title, type = 'mp4', resolution = '7
     }
   }
 
-  if (type !== 'mp3' && chosenStream?.progressiveUrl) {
+  if (safeType !== 'mp3' && chosenStream?.progressiveUrl) {
     const pumped = await streamRangeWindowsToResponse({
       streamUrl: chosenStream.progressiveUrl,
       knownSize: chosenStream.progressiveSize,
@@ -764,7 +809,7 @@ async function streamMediaToResponse({ url, title, type = 'mp4', resolution = '7
     if (pumped) return;
   }
 
-  if (type !== 'mp3' && ffmpegBin && chosenStream) {
+  if (safeType !== 'mp3' && ffmpegBin && chosenStream) {
     if (chosenStream.videoUrl && session.bestAudioUrl && chosenStream.videoUrl !== session.bestAudioUrl) {
       let localAudioFile = null;
       try {
@@ -801,7 +846,6 @@ async function streamMediaToResponse({ url, title, type = 'mp4', resolution = '7
         }
       };
 
-      // Copy AAC/M4A audio directly without CPU-heavy re-encoding when possible.
       const isWebmAudio = /mime=audio(?:%2F|\/)webm|\.webm(\?|$)/i.test(session.bestAudioUrl);
       const audioCodecArgs = isWebmAudio ? ['-c:a', 'aac', '-b:a', '128k'] : ['-c:a', 'copy'];
 
@@ -882,12 +926,13 @@ async function streamMediaToResponse({ url, title, type = 'mp4', resolution = '7
 
   const ytdlpCmd = await ensureYtDlpBinary();
   if (ytdlpCmd) {
-    const candidateTarget =
+    const candidateTarget = await assertSafePublicUrl(
       chosenStream?.hlsUrl ||
-      chosenStream?.progressiveUrl ||
-      chosenStream?.videoUrl ||
-      (session.childPages || [])[0] ||
-      url;
+        chosenStream?.progressiveUrl ||
+        chosenStream?.videoUrl ||
+        (session.childPages || [])[0] ||
+        url
+    );
 
     const isYouTube = /youtube\.com|youtu\.be/i.test(url);
     const args = [
@@ -910,10 +955,11 @@ async function streamMediaToResponse({ url, title, type = 'mp4', resolution = '7
 
     args.push(
       '-f',
-      type === 'mp3'
+      safeType === 'mp3'
         ? 'bestaudio/best'
         : `best[height<=${targetResNum}][ext=mp4]/best[height<=${targetResNum}]/best`,
       '-o', '-',
+      '--',
       candidateTarget
     );
 

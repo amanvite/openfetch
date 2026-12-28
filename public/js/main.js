@@ -75,6 +75,14 @@
     </svg>
   `;
 
+  const ExternalGlyph = () => html`
+    <svg className="dl-btn-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.1" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+      <path d="M18 13v6a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h6"></path>
+      <polyline points="15 3 21 3 21 9"></polyline>
+      <line x1="10" y1="14" x2="21" y2="3"></line>
+    </svg>
+  `;
+
   const RefreshGlyph = () => html`
     <svg className="refresh-btn-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.1" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
       <polyline points="23 4 23 10 17 10"></polyline>
@@ -122,6 +130,12 @@
     } catch {
       return false;
     }
+  }
+
+  function buildFileProxyDownloadHref(url, filename) {
+    const params = new URLSearchParams({ url });
+    if (filename) params.set('filename', filename);
+    return `${API_BASE}/api/file-download?${params.toString()}`;
   }
 
   function waitWithSignal(ms, signal) {
@@ -173,6 +187,22 @@
     throw lastError;
   }
 
+  function hasInspectableResult(data) {
+    if (!data || data.error) return false;
+    if (data.kind === 'file' && data.file?.directUrl) return true;
+    if (
+      data.kind === 'assets' &&
+      ((Array.isArray(data.assets?.files) && data.assets.files.length > 0) ||
+        (Array.isArray(data.assets?.images) && data.assets.images.length > 0))
+    ) {
+      return true;
+    }
+    return (
+      (Array.isArray(data.videoFormats) && data.videoFormats.length > 0) ||
+      (Array.isArray(data.resolutions) && data.resolutions.length > 0)
+    );
+  }
+
   function useMediaInspector() {
     const [urlInput, setUrlInput] = useState('');
     const [isLoading, setIsLoading] = useState(false);
@@ -187,7 +217,7 @@
       const params = new URLSearchParams(window.location.search);
       if (params.get('apology')) {
         setApologyText(
-          'We apologize, but OpenFetch is unable to extract a downloadable video from that link right now. Please try another video URL.'
+          'OpenFetch is unable to extract a downloadable file or stream from that link right now. Please try another public URL.'
         );
         setCanRetry(false);
         window.history.replaceState({}, '', '/');
@@ -221,16 +251,12 @@
         const data = await res.json().catch(() => null);
         if (abortControllerRef.current !== controller) return false;
 
-        const hasStreams =
-          (Array.isArray(data?.videoFormats) && data.videoFormats.length > 0) ||
-          (Array.isArray(data?.resolutions) && data.resolutions.length > 0);
-
-        if (!res.ok || data?.error || !hasStreams) {
+        if (!res.ok || !hasInspectableResult(data)) {
           setApologyText(
             data?.error ||
-              'We apologize, but OpenFetch could not find any downloadable video streams on this link. Please verify that the URL points directly to a public video.'
+              'OpenFetch could not find any downloadable videos, files, or images on this link. Verify that the URL is publicly accessible.'
           );
-          setCanRetry(true);
+          setCanRetry(res.status !== 403 && res.status !== 429);
           return false;
         }
 
@@ -254,7 +280,7 @@
           );
         } else {
           setApologyText(
-            'The connection to this video source was interrupted before inspection completed. Click Retry to try again.'
+            'The connection to this source was interrupted before inspection completed. Click Retry to try again.'
           );
         }
         setCanRetry(true);
@@ -303,22 +329,22 @@
         aria-label="About OpenFetch"
       >
         <p className="home-about-lead">
-          OpenFetch is a fast, minimalist web tool for saving public videos and extracting MP3 audio
-          directly from your browser.
+          OpenFetch is a fast, minimalist web tool for saving public videos, audio, images, and
+          direct files directly from your browser.
         </p>
 
         <h2 className="home-about-heading">What OpenFetch Does</h2>
         <p className="home-about-text">
-          Paste any supported video link from YouTube, Instagram, and 170+ other platforms to inspect
-          available MP4 resolutions and MP3 audio bitrates without installing software or creating an
-          account.
+          Paste any public link from YouTube, Instagram, 170+ media platforms, or a direct file URL
+          (images, PDFs, archives, and software) to inspect formats and file sizes without
+          installing software or creating an account.
         </p>
 
         <h2 className="home-about-heading">How It Works</h2>
         <ul className="home-about-list">
-          <li>Copy a public video link from a supported platform.</li>
+          <li>Copy a public video, image, or direct file link.</li>
           <li>Paste the link into the input bar on the homepage.</li>
-          <li>Select your preferred MP4 quality or MP3 bitrate and start the download.</li>
+          <li>Choose your preferred quality or file and start the download.</li>
         </ul>
 
         <p className="home-legal-note">
@@ -345,6 +371,246 @@
           <div className="skeleton-box" style=${{ height: '54px', width: '100%' }}></div>
           <div className="skeleton-box" style=${{ height: '54px', width: '100%' }}></div>
         </div>
+      </div>
+    `;
+  }
+
+  function FileCard({ mediaData, onRefreshInspect }) {
+    const file = mediaData?.file;
+    const [imgFailed, setImgFailed] = useState(false);
+
+    useEffect(() => {
+      setImgFailed(false);
+    }, [mediaData]);
+
+    if (!file) return null;
+
+    const previewSrc = file.canPreview
+      ? `${API_BASE}/api/proxy-image?url=${encodeURIComponent(file.directUrl)}`
+      : '';
+    const extLabel = String(file.ext || 'FILE').toUpperCase();
+    const proxyHref = buildFileProxyDownloadHref(file.directUrl, file.filename);
+    const primaryHref = file.proxyEligible ? proxyHref : file.directUrl;
+
+    return html`
+      <div className="inspector-card file-card">
+        <div className="inspector-top file-card-top">
+          <div className="media-artwork file-artwork">
+            ${previewSrc && !imgFailed
+              ? html`
+                  <img
+                    src=${previewSrc}
+                    alt=${file.filename}
+                    onError=${() => setImgFailed(true)}
+                  />
+                `
+              : html`
+                  <div className="file-type-tile">
+                    <span className=${`file-ext-badge cat-${file.category || 'file'}`}>${extLabel}</span>
+                    <span className="file-cat-label">${file.category || 'file'}</span>
+                  </div>
+                `}
+            ${file.sizeText && html`<span className="media-duration-pill">${file.sizeText}</span>`}
+          </div>
+
+          <div className="media-summary-col">
+            <h3 className="media-heading">${file.filename}</h3>
+
+            <div className="media-badge-row">
+              ${mediaData.extractor && html`<span className="meta-pill">${mediaData.extractor}</span>`}
+              <span className="meta-pill">${extLabel}</span>
+              ${file.sizeText && html`<span className="meta-pill">${file.sizeText}</span>`}
+              ${file.mimeType && html`<span className="meta-pill">${file.mimeType}</span>`}
+            </div>
+
+            <div className="primary-action-bar file-action-bar">
+              ${file.proxyEligible
+                ? html`
+                    <a href=${primaryHref} className="btn-download-main" download>
+                      <${DownloadGlyph} />
+                      <span>Download ${extLabel}</span>
+                    </a>
+                    <a
+                      href=${file.directUrl}
+                      className="table-dl-btn audio-dl-btn file-secondary-btn"
+                      target="_blank"
+                      rel="noopener noreferrer"
+                    >
+                      <${ExternalGlyph} />
+                      <span>Open Source</span>
+                    </a>
+                  `
+                : html`
+                    <a
+                      href=${file.directUrl}
+                      className="btn-download-main"
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      download=${file.filename}
+                    >
+                      <${DownloadGlyph} />
+                      <span>Download from Source</span>
+                    </a>
+                  `}
+
+              <button
+                type="button"
+                className="refresh-streams-btn"
+                onClick=${onRefreshInspect}
+                title="Re-check file link"
+                aria-label="Refresh file info"
+              >
+                <${RefreshGlyph} />
+                <span>Refresh</span>
+              </button>
+            </div>
+
+            ${!file.proxyEligible && html`
+              <p className="file-direct-note">
+                Large files and software installers download directly from the original host.
+              </p>
+            `}
+          </div>
+        </div>
+      </div>
+    `;
+  }
+
+  function PageAssetsCard({ mediaData, onRefreshInspect }) {
+    const files = Array.isArray(mediaData?.assets?.files) ? mediaData.assets.files : [];
+    const images = Array.isArray(mediaData?.assets?.images) ? mediaData.assets.images : [];
+    const [tab, setTab] = useState('all');
+
+    useEffect(() => {
+      if (files.length > 0 && images.length === 0) setTab('files');
+      else if (images.length > 0 && files.length === 0) setTab('images');
+      else setTab('all');
+    }, [mediaData]);
+
+    if (files.length === 0 && images.length === 0) return null;
+
+    const showFiles = (tab === 'all' || tab === 'files') && files.length > 0;
+    const showImages = (tab === 'all' || tab === 'images') && images.length > 0;
+
+    return html`
+      <div className="inspector-card assets-card">
+        <div className="assets-header">
+          <div className="assets-title-wrap">
+            <h3 className="media-heading">${mediaData.title || 'Detected Page Assets'}</h3>
+            <div className="media-badge-row">
+              ${mediaData.extractor && html`<span className="meta-pill">${mediaData.extractor}</span>`}
+              <span className="meta-pill">${files.length + images.length} items found</span>
+            </div>
+          </div>
+
+          <button
+            type="button"
+            className="refresh-streams-btn"
+            onClick=${onRefreshInspect}
+            title="Re-scan page"
+            aria-label="Re-scan page"
+          >
+            <${RefreshGlyph} />
+            <span>Refresh</span>
+          </button>
+        </div>
+
+        <div className="format-tabs-bar">
+          <div className="format-tabs-group">
+            ${files.length > 0 && images.length > 0 && html`
+              <button
+                type="button"
+                className=${`format-tab-btn ${tab === 'all' ? 'active' : ''}`}
+                onClick=${() => setTab('all')}
+              >
+                All (${files.length + images.length})
+              </button>
+            `}
+            ${files.length > 0 && html`
+              <button
+                type="button"
+                className=${`format-tab-btn ${tab === 'files' ? 'active' : ''}`}
+                onClick=${() => setTab('files')}
+              >
+                Files (${files.length})
+              </button>
+            `}
+            ${images.length > 0 && html`
+              <button
+                type="button"
+                className=${`format-tab-btn ${tab === 'images' ? 'active' : ''}`}
+                onClick=${() => setTab('images')}
+              >
+                Images (${images.length})
+              </button>
+            `}
+          </div>
+        </div>
+
+        ${showFiles && html`
+          <div className="stream-bento-list" style=${{ marginTop: '12px' }}>
+            ${files.map((item, idx) => {
+              const extLabel = String(item.ext || 'FILE').toUpperCase();
+              const href = item.proxyEligible
+                ? buildFileProxyDownloadHref(item.directUrl, item.filename)
+                : item.directUrl;
+              return html`
+                <div key=${`asset-file-${idx}`} className="stream-bento-row">
+                  <div className="stream-row-info">
+                    <div className="stream-row-top">
+                      <span className="stream-format-name asset-filename">${item.filename}</span>
+                      <span className="res-tag audio-tag">${extLabel}</span>
+                      ${item.sizeText && html`<span className="size-pill">${item.sizeText}</span>`}
+                    </div>
+                  </div>
+
+                  <a
+                    href=${href}
+                    className="table-dl-btn"
+                    target=${item.proxyEligible ? undefined : '_blank'}
+                    rel=${item.proxyEligible ? undefined : 'noopener noreferrer'}
+                    download=${item.filename}
+                  >
+                    <${DownloadGlyph} />
+                    <span className="dl-label-desktop">Download</span>
+                    <span className="dl-label-mobile">${extLabel}</span>
+                  </a>
+                </div>
+              `;
+            })}
+          </div>
+        `}
+
+        ${showImages && html`
+          <div className="assets-image-grid">
+            ${images.map((img, idx) => {
+              const thumbSrc = `${API_BASE}/api/proxy-image?url=${encodeURIComponent(img.directUrl)}`;
+              const saveHref = buildFileProxyDownloadHref(img.directUrl, img.filename);
+              return html`
+                <div key=${`asset-img-${idx}`} className="asset-image-tile">
+                  <div className="asset-image-frame">
+                    <img
+                      src=${thumbSrc}
+                      alt=${img.filename}
+                      loading="lazy"
+                      onError=${e => {
+                        const tile = e.currentTarget.closest('.asset-image-tile');
+                        if (tile) tile.style.display = 'none';
+                      }}
+                    />
+                  </div>
+                  <div className="asset-image-foot">
+                    <span className="asset-image-name" title=${img.filename}>${img.filename}</span>
+                    <a href=${saveHref} className="asset-image-dl" download>
+                      <${DownloadGlyph} />
+                      <span>Save</span>
+                    </a>
+                  </div>
+                </div>
+              `;
+            })}
+          </div>
+        `}
       </div>
     `;
   }
@@ -781,6 +1047,9 @@
     `;
 
     const retryTarget = inspectedUrl || (isLikelyUrl(urlInput) ? urlInput : '');
+    const isFileResult = mediaData?.kind === 'file';
+    const isAssetsResult = mediaData?.kind === 'assets';
+    const isVideoResult = Boolean(mediaData && !isFileResult && !isAssetsResult);
 
     return html`
       <div style=${{ display: 'flex', flexDirection: 'column', minHeight: '100vh' }}>
@@ -799,7 +1068,7 @@
                   value=${urlInput}
                   onPaste=${handleInputPaste}
                   onChange=${handleInputChange}
-                  placeholder="Search or Paste a video link"
+                  placeholder="Search or paste any link"
                   autoComplete="off"
                   autoCorrect="off"
                   autoCapitalize="off"
@@ -861,7 +1130,21 @@
 
                 ${isLoading && !mediaData && html`<${InspectorSkeleton} />`}
 
-                ${mediaData && html`
+                ${isFileResult && html`
+                  <${FileCard}
+                    mediaData=${mediaData}
+                    onRefreshInspect=${() => inspectUrl(inspectedUrl, true)}
+                  />
+                `}
+
+                ${isAssetsResult && html`
+                  <${PageAssetsCard}
+                    mediaData=${mediaData}
+                    onRefreshInspect=${() => inspectUrl(inspectedUrl, true)}
+                  />
+                `}
+
+                ${isVideoResult && html`
                   <${InspectorCard}
                     mediaData=${mediaData}
                     sourceUrl=${inspectedUrl}
