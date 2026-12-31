@@ -116,6 +116,11 @@ function getExtension(filename, mimeType) {
   return MIME_TO_EXT[mimeType] || '';
 }
 
+/**
+ * @param {string} ext
+ * @param {string} mimeType
+ * @returns {import('../../types/openfetch').FileCategory}
+ */
 function classifyFile(ext, mimeType) {
   const e = (ext || '').toLowerCase();
   const m = (mimeType || '').toLowerCase();
@@ -133,7 +138,7 @@ function classifyFile(ext, mimeType) {
 function isProxyEligible(category, ext, sizeBytes) {
   if (category === 'software' || SOFTWARE_EXTS.has(ext) || ext === 'svg') return false;
   if (sizeBytes && sizeBytes > MAX_SAFE_PROXY_BYTES) return false;
-  return category === 'image' || category === 'document' || category === 'audio' || (sizeBytes && sizeBytes <= MAX_SAFE_PROXY_BYTES);
+  return category === 'image' || category === 'document' || category === 'audio' || Boolean(sizeBytes && sizeBytes <= MAX_SAFE_PROXY_BYTES);
 }
 
 async function probeFileMetadata(targetUrl, timeoutMs = IS_RENDER ? 5500 : 4000) {
@@ -189,6 +194,10 @@ async function probeFileMetadata(targetUrl, timeoutMs = IS_RENDER ? 5500 : 4000)
   return { finalUrl, mimeType, contentDisp, sizeBytes };
 }
 
+/**
+ * @param {string} targetUrl
+ * @returns {Promise<import('../../types/openfetch').FileInspectResult | null>}
+ */
 async function inspectDirectFile(targetUrl) {
   try {
     const parsed = new URL(targetUrl);
@@ -305,6 +314,10 @@ function isJunkImageCandidate(urlStr) {
   );
 }
 
+/**
+ * @param {string} targetUrl
+ * @returns {Promise<import('../../types/openfetch').AssetsInspectResult | null>}
+ */
 async function inspectPageAssets(targetUrl) {
   let fetched;
   try {
@@ -341,6 +354,7 @@ async function inspectPageAssets(targetUrl) {
   const titleTag = html.match(/<title[^>]*>([^<]+)<\/title>/i)?.[1];
   const pageTitle = decodeHtmlEntities(ogTitle || titleTag || humanizeUrlSlug(finalUrl)).trim();
 
+  /** @type {Map<string, import('../../types/openfetch').PageAssetFile>} */
   const fileMap = new Map();
   const hrefRegex = /<(?:a|link)[^>]+href=["']([^"']+)["'][^>]*>/gi;
   let linkMatch;
@@ -364,6 +378,7 @@ async function inspectPageAssets(targetUrl) {
     });
   }
 
+  /** @type {Set<string>} */
   const imageSet = new Set();
   const metaImgRegex = /<meta[^>]+(?:property|name)=["'](?:og:image|og:image:secure_url|twitter:image)["'][^>]+content=["']([^"']+)["']/gi;
   let mImg;
@@ -412,6 +427,7 @@ async function inspectPageAssets(targetUrl) {
     );
   }
 
+  /** @type {import('../../types/openfetch').PageAssetImage[]} */
   const images = Array.from(imageSet)
     .slice(0, 12)
     .map((imgUrl, idx) => {

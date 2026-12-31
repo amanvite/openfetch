@@ -149,12 +149,17 @@ async function assertSafePublicUrl(rawUrl) {
   return parsed.toString();
 }
 
+/**
+ * @param {string} targetUrl
+ * @param {{ method?: string, headers?: Record<string, string>, timeoutMs?: number, maxRedirects?: number, signal?: AbortSignal }} [options]
+ */
 async function safeFetch(
   targetUrl,
-  { method = 'GET', headers = {}, timeoutMs = 8000, maxRedirects = 5, signal } = {}
+  { method = 'GET', headers = {}, timeoutMs = 8000, maxRedirects = 5, signal = undefined } = {}
 ) {
   let currentUrl = await assertSafePublicUrl(targetUrl);
   let currentMethod = method;
+  /** @type {Record<string, string>} */
   let currentHeaders = { ...headers };
 
   for (let hop = 0; hop <= maxRedirects; hop++) {
@@ -202,6 +207,7 @@ async function safeFetch(
       }
 
       if (new URL(currentUrl).origin !== prevOrigin) {
+        /** @type {Record<string, string>} */
         const cleanedHeaders = {};
         Object.entries(currentHeaders).forEach(([k, v]) => {
           if (!/^(cookie|authorization)$/i.test(k)) cleanedHeaders[k] = v;

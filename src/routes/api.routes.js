@@ -48,11 +48,11 @@ router.get('/health', (req, res) => {
 });
 
 router.get('/proxy-image', proxyLimiter, requireSafeTargetUrl({ onFail: 'status' }), async (req, res) => {
-  await proxyImageToResponse(req.safeTargetUrl, res);
+  await proxyImageToResponse(req['safeTargetUrl'], res);
 });
 
 router.get('/file-download', fileDownloadLimiter, requireSafeTargetUrl({ onFail: 'json' }), async (req, res) => {
-  await proxyFileDownloadToResponse(req.safeTargetUrl, req.query?.filename, res);
+  await proxyFileDownloadToResponse(req['safeTargetUrl'], req.query?.filename, res);
 });
 
 router.head('/chunk-proxy', requireLocalLoopback, async (req, res) => {
@@ -75,43 +75,45 @@ router.get('/chunk-proxy', requireLocalLoopback, async (req, res) => {
 
 router.post('/info', infoLimiter, infoConcurrency, requireSafeTargetUrl({ onFail: 'json' }), async (req, res) => {
   const { forceRefresh = false } = req.body || {};
-  const normalizedUrl = req.safeTargetUrl;
+  const normalizedUrl = req['safeTargetUrl'];
 
   try {
     const info = await inspectMediaUrl(normalizedUrl, Boolean(forceRefresh));
 
-    if (info?.kind === 'file' && info.file?.directUrl) {
-      return res.json({
-        kind: 'file',
-        normalizedUrl: info.normalizedUrl || normalizedUrl,
-        title: info.title,
-        extractor: info.extractor,
-        file: info.file
-      });
-    }
-
-    if (info?.kind === 'assets' && info.assets) {
-      return res.json({
-        kind: 'assets',
-        normalizedUrl: info.normalizedUrl || normalizedUrl,
-        title: info.title,
-        extractor: info.extractor,
-        assets: info.assets
-      });
-    }
-
-    if (info && info.videoFormats?.length > 0) {
-      return res.json({
-        normalizedUrl,
-        title: info.title,
-        extractor: info.extractor,
-        uploader: info.uploader || null,
-        duration: info.duration,
-        thumbnail: info.thumbnail,
-        resolutions: info.resolutions,
-        videoFormats: info.videoFormats,
-        audioFormats: info.audioFormats
-      });
+    if (info) {
+      if (info.kind === 'file') {
+        if (info.file?.directUrl) {
+          return res.json({
+            kind: 'file',
+            normalizedUrl: info.normalizedUrl || normalizedUrl,
+            title: info.title,
+            extractor: info.extractor,
+            file: info.file
+          });
+        }
+      } else if (info.kind === 'assets') {
+        if (info.assets) {
+          return res.json({
+            kind: 'assets',
+            normalizedUrl: info.normalizedUrl || normalizedUrl,
+            title: info.title,
+            extractor: info.extractor,
+            assets: info.assets
+          });
+        }
+      } else if (info.videoFormats?.length > 0) {
+        return res.json({
+          normalizedUrl,
+          title: info.title,
+          extractor: info.extractor,
+          uploader: info.uploader || null,
+          duration: info.duration,
+          thumbnail: info.thumbnail,
+          resolutions: info.resolutions,
+          videoFormats: info.videoFormats,
+          audioFormats: info.audioFormats
+        });
+      }
     }
   } catch (err) {
     console.error('[Inspect Error]:', err.message);
@@ -128,11 +130,11 @@ router.get('/download', downloadLimiter, downloadConcurrency, requireSafeTargetU
 
   try {
     await streamMediaToResponse({
-      url: req.safeTargetUrl,
-      title,
-      type,
-      resolution,
-      bitrate,
+      url: req['safeTargetUrl'],
+      title: String(title),
+      type: String(type),
+      resolution: String(resolution),
+      bitrate: String(bitrate),
       req,
       res
     });

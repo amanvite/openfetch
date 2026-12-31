@@ -49,6 +49,10 @@ function buildApologyRedirect(req) {
   return `${FRONTEND_URL}/?apology=1`;
 }
 
+/**
+ * @param {any} data
+ * @returns {data is import('../../types/openfetch').InspectResult}
+ */
 function isValidInspectionResult(data) {
   if (!data) return false;
   if (data.kind === 'file' && data.file?.directUrl) return true;
@@ -74,6 +78,11 @@ function clampBitrate(raw) {
   return Math.min(320, Math.max(64, n));
 }
 
+/**
+ * @param {string} rawUrl
+ * @param {boolean} [forceRefresh=false]
+ * @returns {Promise<import('../../types/openfetch').InspectResult | null>}
+ */
 async function inspectMediaUrl(rawUrl, forceRefresh = false) {
   const targetUrl = await assertSafePublicUrl(normalizeInputUrl(rawUrl));
 
@@ -366,7 +375,7 @@ async function streamDirectPipeToResponse({
 
     res.flushHeaders();
 
-    const nodeStream = Readable.fromWeb(upstream.body);
+    const nodeStream = Readable.fromWeb(/** @type {any} */ (upstream.body));
     nodeStream.on('error', () => {
       if (!res.writableEnded) try { res.end(); } catch {}
     });
@@ -498,7 +507,7 @@ async function streamRangeWindowsToResponse({
         if (!winRes || !winRes.body) break;
 
         let bytesReceivedInWindow = 0;
-        for await (const packet of winRes.body) {
+        for await (const packet of /** @type {any} */ (winRes.body)) {
           if (clientClosed || res.writableEnded) {
             try { winRes.body.cancel(); } catch {}
             break;
@@ -573,6 +582,9 @@ function registerChunkProxyToken(meta) {
   return `http://127.0.0.1:${PORT}/api/chunk-proxy?token=${encodeURIComponent(token)}`;
 }
 
+/**
+ * @returns {Promise<void>}
+ */
 function pipeProcessToResponse(proc, res, cleanFilename, mimeType, onCleanup = null) {
   return new Promise((resolve, reject) => {
     let settled = false;
@@ -634,7 +646,7 @@ function pipeProcessToResponse(proc, res, cleanFilename, mimeType, onCleanup = n
           if (!res.writableEnded) {
             try { res.end(); } catch {}
           }
-          resolve();
+          resolve(undefined);
         } else {
           reject(new Error(`Stream process exited with code ${code}`));
         }
@@ -657,10 +669,13 @@ async function streamMediaToResponse({ url, title, type = 'mp4', resolution = '7
   const cleanFilename = sanitizeFilename(title, suffix, ext);
   const mimeType = safeType === 'mp3' ? 'audio/mpeg' : 'video/mp4';
 
-  const session = sessionCache.get(url) || (await inspectMediaUrl(url));
-  if (!session || session.kind === 'file' || session.kind === 'assets') {
+  const rawSession = sessionCache.get(url) || (await inspectMediaUrl(url));
+  if (!rawSession || rawSession.kind === 'file' || rawSession.kind === 'assets') {
     return res.redirect(buildApologyRedirect(req));
   }
+
+  /** @type {import('../../types/openfetch').VideoInspectResult} */
+  const session = rawSession;
 
   if (session.provider === 'cnv_cx') {
     const converted = await convertViaCnvCx({
@@ -711,7 +726,7 @@ async function streamMediaToResponse({ url, title, type = 'mp4', resolution = '7
       res.setHeader('Cache-Control', 'no-store');
       res.flushHeaders();
 
-      const nodeStream = Readable.fromWeb(upstream.body);
+      const nodeStream = Readable.fromWeb(/** @type {any} */ (upstream.body));
       nodeStream.on('error', () => {
         if (!res.writableEnded) try { res.end(); } catch {}
       });
@@ -731,7 +746,9 @@ async function streamMediaToResponse({ url, title, type = 'mp4', resolution = '7
   const sessionCookies = session.cookieHeader || DEFAULT_AGE_COOKIES;
   const ffmpegBin = getLocalFfmpegPath();
 
-  const streamsByRes = session.streamsByRes || {};
+  const streamsByRes = /** @type {Record<number, import('../../types/openfetch').StreamEntry>} */ (
+    session.streamsByRes || {}
+  );
   const availableRes = Object.keys(streamsByRes).map(Number).sort((a, b) => b - a);
   const chosenRes = availableRes.find(r => r <= targetResNum) || availableRes[0];
   const chosenStream = chosenRes ? streamsByRes[chosenRes] : null;

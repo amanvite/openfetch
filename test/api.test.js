@@ -11,7 +11,7 @@ test.before(async () => {
     server = app.listen(0, '127.0.0.1', () => {
       const { port } = server.address();
       baseUrl = `http://127.0.0.1:${port}`;
-      resolve();
+      resolve(undefined);
     });
   });
 });
@@ -27,7 +27,7 @@ test('GET /api/health returns service status and security headers', async () => 
   assert.equal(res.status, 200);
   assert.equal(res.headers.get('x-content-type-options'), 'nosniff');
   assert.equal(res.headers.get('x-frame-options'), 'DENY');
-  const body = await res.json();
+  const body = /** @type {any} */ (await res.json());
   assert.equal(body.status, 'ok');
   assert.equal(body.name, 'OpenFetch');
 });
@@ -44,7 +44,7 @@ test('POST /api/info rejects private loopback URLs', async () => {
 test('GET /api/unknown returns JSON 404', async () => {
   const res = await fetch(`${baseUrl}/api/unknown`);
   assert.equal(res.status, 404);
-  const body = await res.json();
+  const body = /** @type {any} */ (await res.json());
   assert.equal(body.error, 'Endpoint not found.');
 });
 

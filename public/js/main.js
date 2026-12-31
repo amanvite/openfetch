@@ -138,6 +138,11 @@
     return `${API_BASE}/api/file-download?${params.toString()}`;
   }
 
+  /**
+   * @param {number} ms
+   * @param {AbortSignal} [signal]
+   * @returns {Promise<void>}
+   */
   function waitWithSignal(ms, signal) {
     return new Promise((resolve, reject) => {
       if (signal?.aborted) {
@@ -146,7 +151,7 @@
       }
       const timer = setTimeout(() => {
         signal?.removeEventListener('abort', onAbort);
-        resolve();
+        resolve(undefined);
       }, ms);
       const onAbort = () => {
         clearTimeout(timer);
@@ -187,6 +192,10 @@
     throw lastError;
   }
 
+  /**
+   * @param {any} data
+   * @returns {data is import('../../types/openfetch').InspectResult}
+   */
   function hasInspectableResult(data) {
     if (!data || data.error) return false;
     if (data.kind === 'file' && data.file?.directUrl) return true;
@@ -208,10 +217,12 @@
     const [isLoading, setIsLoading] = useState(false);
     const [apologyText, setApologyText] = useState('');
     const [canRetry, setCanRetry] = useState(false);
-    const [mediaData, setMediaData] = useState(null);
+    const [mediaData, setMediaData] = useState(
+      /** @type {import('../../types/openfetch').InspectResult | null} */ (null)
+    );
     const [inspectedUrl, setInspectedUrl] = useState('');
 
-    const abortControllerRef = useRef(null);
+    const abortControllerRef = useRef(/** @type {AbortController | null} */ (null));
 
     useEffect(() => {
       const params = new URLSearchParams(window.location.search);
@@ -375,6 +386,9 @@
     `;
   }
 
+  /**
+   * @param {{ mediaData: import('../../types/openfetch').FileInspectResult, onRefreshInspect: () => void }} props
+   */
   function FileCard({ mediaData, onRefreshInspect }) {
     const file = mediaData?.file;
     const [imgFailed, setImgFailed] = useState(false);
@@ -476,6 +490,9 @@
     `;
   }
 
+  /**
+   * @param {{ mediaData: import('../../types/openfetch').AssetsInspectResult, onRefreshInspect: () => void }} props
+   */
   function PageAssetsCard({ mediaData, onRefreshInspect }) {
     const files = Array.isArray(mediaData?.assets?.files) ? mediaData.assets.files : [];
     const images = Array.isArray(mediaData?.assets?.images) ? mediaData.assets.images : [];
@@ -626,6 +643,9 @@
     return `${API_BASE}/api/download?${params.toString()}`;
   }
 
+  /**
+   * @param {{ mediaData: import('../../types/openfetch').VideoInspectResult, sourceUrl: string, onRefreshInspect: () => void }} props
+   */
   function InspectorCard({ mediaData, sourceUrl, onRefreshInspect }) {
     const videoFormats = Array.isArray(mediaData?.videoFormats)
       ? mediaData.videoFormats
@@ -662,8 +682,8 @@
     const [selType, selVal] = selectedPreset.split(':');
     const primaryParams =
       selType === 'mp3'
-        ? { url: sourceUrl, title: mediaData.title, type: 'mp3', bitrate: selVal }
-        : { url: sourceUrl, title: mediaData.title, type: 'mp4', resolution: selVal };
+        ? { url: sourceUrl, title: mediaData.title, type: 'mp3', bitrate: Number(selVal) || 192 }
+        : { url: sourceUrl, title: mediaData.title, type: 'mp4', resolution: Number(selVal) || 720 };
 
     const proxiedThumb = mediaData.thumbnail
       ? `${API_BASE}/api/proxy-image?url=${encodeURIComponent(mediaData.thumbnail)}`
@@ -870,7 +890,7 @@
       resetInspector
     } = useMediaInspector();
 
-    const inputRef = useRef(null);
+    const inputRef = useRef(/** @type {HTMLInputElement | null} */ (null));
     const lastPasteRef = useRef({ text: '', time: 0 });
     const anyBusy = isLoading || Boolean(archive?.isSearching);
     const hasDynamicContent = Boolean(
@@ -891,7 +911,7 @@
 
     const dismissKeyboard = useCallback(() => {
       inputRef.current?.blur();
-      if (document.activeElement && typeof document.activeElement.blur === 'function') {
+      if (document.activeElement instanceof HTMLElement) {
         document.activeElement.blur();
       }
     }, []);
@@ -951,7 +971,7 @@
 
       const onWindowPaste = e => {
         if (e.defaultPrevented) return;
-        const targetTag = e.target?.tagName;
+        const targetTag = e.target instanceof Element ? e.target.tagName : '';
         const activeTag = document.activeElement?.tagName;
         if (
           targetTag === 'INPUT' ||

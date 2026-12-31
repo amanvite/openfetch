@@ -541,7 +541,8 @@ function getFreePort() {
   return new Promise((resolve, reject) => {
     const srv = net.createServer();
     srv.listen(0, '127.0.0.1', () => {
-      const port = srv.address().port;
+      const addr = srv.address();
+      const port = typeof addr === 'object' && addr ? addr.port : 0;
       srv.close(() => resolve(port));
     });
     srv.on('error', reject);
@@ -580,7 +581,7 @@ async function inspectViaHeadlessBrowser(targetUrl) {
       try {
         const listRes = await fetch(`http://127.0.0.1:${port}/json`, { signal: AbortSignal.timeout(1000) });
         if (listRes.ok) {
-          const targets = await listRes.json();
+          const targets = /** @type {any[]} */ (await listRes.json());
           const pageTarget = targets.find(t => t.type === 'page' && t.webSocketDebuggerUrl);
           if (pageTarget) {
             wsUrl = pageTarget.webSocketDebuggerUrl;
@@ -610,7 +611,7 @@ async function inspectViaHeadlessBrowser(targetUrl) {
 
       const finish = () => {
         try { ws.close(); } catch {}
-        resolve();
+        resolve(undefined);
       };
 
       const timeout = setTimeout(finish, 7500);
@@ -655,7 +656,7 @@ async function inspectViaHeadlessBrowser(targetUrl) {
 
       ws.addEventListener('message', event => {
         try {
-          const msg = JSON.parse(event.data);
+          const msg = JSON.parse(String(event.data));
 
           if (msg.method === 'Network.responseReceived') {
             const resp = msg.params?.response || {};
