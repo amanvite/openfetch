@@ -90,6 +90,28 @@
     </svg>
   `;
 
+  const PlayGlyph = () => html`
+    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+      <polygon points="6 4 20 12 6 20 6 4"></polygon>
+    </svg>
+  `;
+
+  const FileGlyph = () => html`
+    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+      <path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"></path>
+      <polyline points="14 2 14 8 20 8"></polyline>
+      <line x1="12" y1="18" x2="12" y2="12"></line>
+      <polyline points="9 15 12 18 15 15"></polyline>
+    </svg>
+  `;
+
+  const ArchiveGlyph = () => html`
+    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+      <path d="M4 19.5A2.5 2.5 0 0 1 6.5 17H20"></path>
+      <path d="M6.5 2H20v20H6.5A2.5 2.5 0 0 1 4 19.5v-15A2.5 2.5 0 0 1 6.5 2z"></path>
+    </svg>
+  `;
+
   const GitHubGlyph = () => html`
     <svg className="repo-credit-icon" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
       <path d="M12 2C6.477 2 2 6.484 2 12.017c0 4.425 2.865 8.18 6.839 9.504.5.092.682-.217.682-.483 0-.237-.008-.868-.013-1.703-2.782.605-3.369-1.343-3.369-1.343-.454-1.158-1.11-1.466-1.11-1.466-.908-.62.069-.608.069-.608 1.003.07 1.531 1.032 1.531 1.032.892 1.53 2.341 1.088 2.91.832.092-.647.35-1.088.636-1.338-2.22-.253-4.555-1.113-4.555-4.951 0-1.093.39-1.988 1.029-2.688-.103-.253-.446-1.272.098-2.65 0 0 .84-.27 2.75 1.026A9.564 9.564 0 0 1 12 6.844a9.59 9.59 0 0 1 2.504.337c1.909-1.296 2.747-1.027 2.747-1.027.546 1.379.202 2.398.1 2.651.64.7 1.028 1.595 1.028 2.688 0 3.848-2.339 4.695-4.566 4.943.359.309.678.92.678 1.855 0 1.338-.012 2.419-.012 2.747 0 .268.18.58.688.482A10.02 10.02 0 0 0 22 12.017C22 6.484 17.522 2 12 2z"></path>
@@ -339,24 +361,67 @@
         className=${`home-about ${shifted ? 'shifted' : ''}`}
         aria-label="About OpenFetch"
       >
-        <p className="home-about-lead">
-          OpenFetch is a fast, minimalist web tool for saving public videos, audio, images, and
-          direct files directly from your browser.
+        <p className="home-shortcut-hint" aria-hidden="true">
+          <span>Press <kbd>/</kbd> to search</span>
+          <span className="hint-dot"></span>
+          <span><kbd>Ctrl</kbd> + <kbd>V</kbd> anywhere to paste a link</span>
         </p>
 
-        <h2 className="home-about-heading">What OpenFetch Does</h2>
-        <p className="home-about-text">
-          Paste any public link from YouTube, Instagram, 170+ media platforms, or a direct file URL
-          (images, PDFs, archives, and software) to inspect formats and file sizes without
-          installing software or creating an account.
-        </p>
+        <div className="home-bento-grid">
+          <article className="home-bento-card">
+            <div className="bento-icon-wrap tone-blue">
+              <${PlayGlyph} />
+            </div>
+            <h2 className="bento-title">Video & Audio</h2>
+            <p className="bento-desc">
+              Inspect MP4 streams up to 4K and MP3 audio across 170+ public media platforms with exact file sizes.
+            </p>
+          </article>
 
-        <h2 className="home-about-heading">How It Works</h2>
-        <ul className="home-about-list">
-          <li>Copy a public video, image, or direct file link.</li>
-          <li>Paste the link into the input bar on the homepage.</li>
-          <li>Choose your preferred quality or file and start the download.</li>
-        </ul>
+          <article className="home-bento-card">
+            <div className="bento-icon-wrap tone-green">
+              <${FileGlyph} />
+            </div>
+            <h2 className="bento-title">Any File or Page</h2>
+            <p className="bento-desc">
+              Paste direct links to images, PDFs, ZIPs, and installers, or scan public web pages for downloadable assets.
+            </p>
+          </article>
+
+          <article className="home-bento-card">
+            <div className="bento-icon-wrap tone-amber">
+              <${ArchiveGlyph} />
+            </div>
+            <h2 className="bento-title">Open Archives</h2>
+            <p className="bento-desc">
+              Search millions of public books, research papers, music, software, and media directly in your browser.
+            </p>
+          </article>
+        </div>
+
+        <ol className="home-steps-strip" aria-label="How OpenFetch works">
+          <li className="home-step-item">
+            <span className="step-num">1</span>
+            <div className="step-copy">
+              <strong>Paste or search</strong>
+              <span>Drop any public link or type a keyword.</span>
+            </div>
+          </li>
+          <li className="home-step-item">
+            <span className="step-num">2</span>
+            <div className="step-copy">
+              <strong>Pick a format</strong>
+              <span>Compare qualities, bitrates, or file sizes.</span>
+            </div>
+          </li>
+          <li className="home-step-item">
+            <span className="step-num">3</span>
+            <div className="step-copy">
+              <strong>Save directly</strong>
+              <span>No account, extensions, or extra apps.</span>
+            </div>
+          </li>
+        </ol>
 
         <p className="home-legal-note">
           OpenFetch is provided as-is for personal, educational, public-domain, and authorized media
