@@ -8,6 +8,8 @@
   const IS_RENDER_HOST = window.location.hostname.endsWith('.onrender.com');
   const API_BASE = IS_LOCAL_HOST || IS_RENDER_HOST ? '' : RENDER_BACKEND_URL;
 
+  const QUICK_ARCHIVE_SAMPLES = ['Apollo 11', 'Sherlock Holmes', 'Mozart'];
+
   class AppErrorBoundary extends window.React.Component {
     constructor(props) {
       super(props);
@@ -67,6 +69,27 @@
     </svg>
   `;
 
+  const ClipboardGlyph = () => html`
+    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+      <path d="M16 4h2a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2h2"></path>
+      <rect x="8" y="2" width="8" height="4" rx="1" ry="1"></rect>
+    </svg>
+  `;
+
+  const LinkGlyph = () => html`
+    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+      <path d="M10 13a5 5 0 0 0 7.54.54l3-3a5 5 0 0 0-7.07-7.07l-1.72 1.71"></path>
+      <path d="M14 11a5 5 0 0 0-7.54-.54l-3 3a5 5 0 0 0 7.07 7.07l1.71-1.71"></path>
+    </svg>
+  `;
+
+  const LibraryGlyph = () => html`
+    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+      <path d="M4 19.5A2.5 2.5 0 0 1 6.5 17H20"></path>
+      <path d="M6.5 2H20v20H6.5A2.5 2.5 0 0 1 4 19.5v-15A2.5 2.5 0 0 1 6.5 2z"></path>
+    </svg>
+  `;
+
   const DownloadGlyph = () => html`
     <svg className="dl-btn-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
       <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"></path>
@@ -87,28 +110,6 @@
     <svg className="refresh-btn-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.1" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
       <polyline points="23 4 23 10 17 10"></polyline>
       <path d="M20.49 15a9 9 0 1 1-2.12-9.36L23 10"></path>
-    </svg>
-  `;
-
-  const PlayGlyph = () => html`
-    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
-      <polygon points="6 4 20 12 6 20 6 4"></polygon>
-    </svg>
-  `;
-
-  const FileGlyph = () => html`
-    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
-      <path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"></path>
-      <polyline points="14 2 14 8 20 8"></polyline>
-      <line x1="12" y1="18" x2="12" y2="12"></line>
-      <polyline points="9 15 12 18 15 15"></polyline>
-    </svg>
-  `;
-
-  const ArchiveGlyph = () => html`
-    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
-      <path d="M4 19.5A2.5 2.5 0 0 1 6.5 17H20"></path>
-      <path d="M6.5 2H20v20H6.5A2.5 2.5 0 0 1 4 19.5v-15A2.5 2.5 0 0 1 6.5 2z"></path>
     </svg>
   `;
 
@@ -354,74 +355,78 @@
     };
   }
 
-  function HomeAboutSection({ shifted }) {
+  function HomeAboutSection({ shifted, onFocusInput, onQuickSearch }) {
     return html`
       <section
         id="home-about"
         className=${`home-about ${shifted ? 'shifted' : ''}`}
         aria-label="About OpenFetch"
       >
-        <p className="home-shortcut-hint" aria-hidden="true">
-          <span>Press <kbd>/</kbd> to search</span>
-          <span className="hint-dot"></span>
-          <span><kbd>Ctrl</kbd> + <kbd>V</kbd> anywhere to paste a link</span>
-        </p>
-
-        <div className="home-bento-grid">
-          <article className="home-bento-card">
-            <div className="bento-icon-wrap tone-blue">
-              <${PlayGlyph} />
+        <div className="home-modes-grid">
+          <div
+            className="home-mode-card mode-link"
+            role="button"
+            tabIndex="0"
+            onClick=${onFocusInput}
+            onKeyDown=${e => {
+              if (e.key === 'Enter' || e.key === ' ') {
+                e.preventDefault();
+                onFocusInput();
+              }
+            }}
+          >
+            <div className="mode-card-head">
+              <span className="mode-icon tone-blue">
+                <${LinkGlyph} />
+              </span>
+              <h2 className="mode-title">Paste any link</h2>
             </div>
-            <h2 className="bento-title">Video & Audio</h2>
-            <p className="bento-desc">
-              Inspect MP4 streams up to 4K and MP3 audio across 170+ public media platforms with exact file sizes.
+            <p className="mode-desc">
+              Save videos, audio, photos, PDFs, or files from 170+ sites and direct URLs.
             </p>
-          </article>
-
-          <article className="home-bento-card">
-            <div className="bento-icon-wrap tone-green">
-              <${FileGlyph} />
+            <div className="mode-tags" aria-label="Supported formats">
+              <span className="mode-tag">MP4</span>
+              <span className="mode-tag">MP3</span>
+              <span className="mode-tag">Images</span>
+              <span className="mode-tag">PDF & ZIP</span>
             </div>
-            <h2 className="bento-title">Any File or Page</h2>
-            <p className="bento-desc">
-              Paste direct links to images, PDFs, ZIPs, and installers, or scan public web pages for downloadable assets.
-            </p>
-          </article>
+          </div>
 
-          <article className="home-bento-card">
-            <div className="bento-icon-wrap tone-amber">
-              <${ArchiveGlyph} />
+          <div className="home-mode-card mode-archive">
+            <div className="mode-card-head">
+              <span className="mode-icon tone-green">
+                <${LibraryGlyph} />
+              </span>
+              <h2 className="mode-title">Search free libraries</h2>
             </div>
-            <h2 className="bento-title">Open Archives</h2>
-            <p className="bento-desc">
-              Search millions of public books, research papers, music, software, and media directly in your browser.
+            <p className="mode-desc">
+              Browse public books, research papers, movies, music, and open software.
             </p>
-          </article>
+            <div className="mode-samples" aria-label="Sample searches">
+              <span className="mode-samples-label">Try</span>
+              ${QUICK_ARCHIVE_SAMPLES.map(
+                term => html`
+                  <button
+                    key=${term}
+                    type="button"
+                    className="mode-sample-chip"
+                    onClick=${() => onQuickSearch(term)}
+                  >
+                    ${term}
+                  </button>
+                `
+              )}
+            </div>
+          </div>
         </div>
 
-        <ol className="home-steps-strip" aria-label="How OpenFetch works">
-          <li className="home-step-item">
-            <span className="step-num">1</span>
-            <div className="step-copy">
-              <strong>Paste or search</strong>
-              <span>Drop any public link or type a keyword.</span>
-            </div>
-          </li>
-          <li className="home-step-item">
-            <span className="step-num">2</span>
-            <div className="step-copy">
-              <strong>Pick a format</strong>
-              <span>Compare qualities, bitrates, or file sizes.</span>
-            </div>
-          </li>
-          <li className="home-step-item">
-            <span className="step-num">3</span>
-            <div className="step-copy">
-              <strong>Save directly</strong>
-              <span>No account, extensions, or extra apps.</span>
-            </div>
-          </li>
-        </ol>
+        <div className="home-trust-line">
+          <span>No sign-up</span>
+          <span className="trust-sep" aria-hidden="true"></span>
+          <span>No extensions</span>
+          <span className="trust-sep" aria-hidden="true"></span>
+          <span>Runs in your browser</span>
+        </div>
 
         <p className="home-legal-note">
           OpenFetch is provided as-is for personal, educational, public-domain, and authorized media
@@ -962,6 +967,7 @@
       apologyText || isLoading || mediaData || archive?.isActive || archive?.isSearching
     );
     const isHomeCentered = !hasDynamicContent;
+    const inputIsUrl = Boolean(urlInput.trim() && isLikelyUrl(urlInput));
 
     useEffect(() => {
       if (!API_BASE) return;
@@ -1010,6 +1016,42 @@
       }
       window.scrollTo({ top: 0, behavior: 'smooth' });
     }, [resetAll]);
+
+    const handleClipboardButtonClick = useCallback(async () => {
+      try {
+        if (!navigator.clipboard?.readText) {
+          inputRef.current?.focus();
+          return;
+        }
+        const text = (await navigator.clipboard.readText()).trim();
+        if (!text) {
+          inputRef.current?.focus();
+          return;
+        }
+        setUrlInput(text);
+        if (isLikelyUrl(text)) {
+          lastPasteRef.current = { text, time: Date.now() };
+          executeQuery(text);
+        } else {
+          inputRef.current?.focus();
+        }
+      } catch {
+        inputRef.current?.focus();
+      }
+    }, [executeQuery, setUrlInput]);
+
+    const handleQuickSearch = useCallback(
+      term => {
+        setUrlInput(term);
+        executeQuery(term);
+      },
+      [executeQuery, setUrlInput]
+    );
+
+    const handleFocusInput = useCallback(() => {
+      inputRef.current?.focus();
+      window.scrollTo({ top: 0, behavior: 'smooth' });
+    }, []);
 
     useEffect(() => {
       if (!archive) return;
@@ -1159,6 +1201,21 @@
                   autoCapitalize="off"
                   spellCheck="false"
                 />
+                ${inputIsUrl && html`
+                  <span className="omnibox-mode-pill" aria-hidden="true">Link</span>
+                `}
+                ${!urlInput && html`
+                  <button
+                    type="button"
+                    className="omnibox-paste-btn"
+                    title="Paste from clipboard"
+                    aria-label="Paste from clipboard"
+                    onClick=${handleClipboardButtonClick}
+                  >
+                    <${ClipboardGlyph} />
+                    <span>Paste</span>
+                  </button>
+                `}
                 ${urlInput && html`
                   <button
                     type="button"
@@ -1249,7 +1306,11 @@
               </div>
             </div>
 
-            <${HomeAboutSection} shifted=${hasDynamicContent} />
+            <${HomeAboutSection}
+              shifted=${hasDynamicContent}
+              onFocusInput=${handleFocusInput}
+              onQuickSearch=${handleQuickSearch}
+            />
           </section>
         </main>
 
