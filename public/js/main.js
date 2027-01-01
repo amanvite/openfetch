@@ -69,13 +69,6 @@
     </svg>
   `;
 
-  const ClipboardGlyph = () => html`
-    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
-      <path d="M16 4h2a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2h2"></path>
-      <rect x="8" y="2" width="8" height="4" rx="1" ry="1"></rect>
-    </svg>
-  `;
-
   const LinkGlyph = () => html`
     <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
       <path d="M10 13a5 5 0 0 0 7.54.54l3-3a5 5 0 0 0-7.07-7.07l-1.72 1.71"></path>
@@ -418,14 +411,6 @@
               )}
             </div>
           </div>
-        </div>
-
-        <div className="home-trust-line">
-          <span>No sign-up</span>
-          <span className="trust-sep" aria-hidden="true"></span>
-          <span>No extensions</span>
-          <span className="trust-sep" aria-hidden="true"></span>
-          <span>Runs in your browser</span>
         </div>
 
         <p className="home-legal-note">
@@ -967,7 +952,6 @@
       apologyText || isLoading || mediaData || archive?.isActive || archive?.isSearching
     );
     const isHomeCentered = !hasDynamicContent;
-    const inputIsUrl = Boolean(urlInput.trim() && isLikelyUrl(urlInput));
 
     useEffect(() => {
       if (!API_BASE) return;
@@ -1016,29 +1000,6 @@
       }
       window.scrollTo({ top: 0, behavior: 'smooth' });
     }, [resetAll]);
-
-    const handleClipboardButtonClick = useCallback(async () => {
-      try {
-        if (!navigator.clipboard?.readText) {
-          inputRef.current?.focus();
-          return;
-        }
-        const text = (await navigator.clipboard.readText()).trim();
-        if (!text) {
-          inputRef.current?.focus();
-          return;
-        }
-        setUrlInput(text);
-        if (isLikelyUrl(text)) {
-          lastPasteRef.current = { text, time: Date.now() };
-          executeQuery(text);
-        } else {
-          inputRef.current?.focus();
-        }
-      } catch {
-        inputRef.current?.focus();
-      }
-    }, [executeQuery, setUrlInput]);
 
     const handleQuickSearch = useCallback(
       term => {
@@ -1201,21 +1162,6 @@
                   autoCapitalize="off"
                   spellCheck="false"
                 />
-                ${inputIsUrl && html`
-                  <span className="omnibox-mode-pill" aria-hidden="true">Link</span>
-                `}
-                ${!urlInput && html`
-                  <button
-                    type="button"
-                    className="omnibox-paste-btn"
-                    title="Paste from clipboard"
-                    aria-label="Paste from clipboard"
-                    onClick=${handleClipboardButtonClick}
-                  >
-                    <${ClipboardGlyph} />
-                    <span>Paste</span>
-                  </button>
-                `}
                 ${urlInput && html`
                   <button
                     type="button"

@@ -142,49 +142,6 @@ body {
   color: #80868b;
 }
 
-.omnibox-mode-pill {
-  display: inline-flex;
-  align-items: center;
-  padding: 3px 9px;
-  border-radius: 9999px;
-  background: var(--accent-blue-soft);
-  color: var(--accent-blue-text);
-  font-size: 0.7rem;
-  font-weight: 600;
-  letter-spacing: 0.02em;
-  flex-shrink: 0;
-}
-
-.omnibox-paste-btn {
-  display: inline-flex;
-  align-items: center;
-  gap: 5px;
-  height: 32px;
-  padding: 0 11px;
-  border: 1px solid var(--border-light);
-  border-radius: 9999px;
-  background: var(--bg-subtle);
-  color: var(--text-muted);
-  font: inherit;
-  font-size: 0.76rem;
-  font-weight: 500;
-  cursor: pointer;
-  flex-shrink: 0;
-  transition: background 0.14s ease, color 0.14s ease, border-color 0.14s ease;
-}
-
-.omnibox-paste-btn svg {
-  width: 13px;
-  height: 13px;
-  flex-shrink: 0;
-}
-
-.omnibox-paste-btn:hover {
-  background: var(--bg-hover);
-  border-color: #dadce0;
-  color: var(--text-primary);
-}
-
 .omnibox-clear-btn {
   display: inline-flex;
   align-items: center;
@@ -474,32 +431,14 @@ body {
   color: var(--accent-blue-text);
 }
 
-.home-trust-line {
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  flex-wrap: wrap;
-  gap: 10px;
-  margin-top: 22px;
-  font-size: 0.78rem;
-  color: var(--text-muted);
-}
-
-.trust-sep {
-  width: 3px;
-  height: 3px;
-  border-radius: 50%;
-  background: #bdc1c6;
-}
-
 .home-legal-note {
-  margin: 18px 0 0;
+  margin: 22px 0 0;
   padding-top: 16px;
   border-top: 1px solid var(--border-light);
-  font-size: 0.75rem;
+  font-size: 0.76rem;
   line-height: 1.6;
-  color: #80868b;
-  text-align: center;
+  color: var(--text-muted);
+  text-align: left;
 }
 
 .repo-credit {
@@ -1205,16 +1144,6 @@ body {
     font-size: 1rem;
   }
 
-  .omnibox-paste-btn {
-    padding: 0 9px;
-    height: 30px;
-    font-size: 0.72rem;
-  }
-
-  .omnibox-mode-pill {
-    display: none;
-  }
-
   .omnibox-search-btn {
     width: 36px;
     height: 36px;
@@ -1244,16 +1173,10 @@ body {
     border-radius: 16px;
   }
 
-  .home-trust-line {
-    margin-top: 18px;
-    font-size: 0.74rem;
-    gap: 8px;
-  }
-
   .home-legal-note {
-    margin-top: 14px;
+    margin-top: 18px;
     padding-top: 14px;
-    font-size: 0.73rem;
+    font-size: 0.74rem;
   }
 
   .repo-credit {
